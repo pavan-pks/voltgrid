@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { X, CheckCircle, ChevronDown, ChevronUp } from 'lucide-react';
-import { EVTelemetry, VehicleDetailResponse } from '../types/telemetry';
+import { X, CheckCircle, ChevronDown, ChevronUp, RefreshCw } from 'lucide-react';
+import { EVTelemetry, JourneyLeg, VehicleDetailResponse } from '../types/telemetry';
 import { pathLengthKm } from '../lib/geo';
 
 interface VehicleInspectorProps {
@@ -10,6 +10,7 @@ interface VehicleInspectorProps {
   onClose: () => void;
   onApproveReroute: (assetId: string, hubId: string) => Promise<void>;
   onPreviewHub?: (hubId: string) => void;
+  onRescanJourney?: () => Promise<void> | void;
   isRerouting: boolean;
 }
 
@@ -20,13 +21,31 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
   onClose,
   onApproveReroute,
   onPreviewHub,
+  onRescanJourney,
   isRerouting,
 }) => {
   const [selectedHubId, setSelectedHubId] = useState<string | null>(null);
   const [rerouteSuccess, setRerouteSuccess] = useState<boolean>(false);
   const [showAllHubs, setShowAllHubs] = useState<boolean>(false);
-  const [showJourney, setShowJourney] = useState<boolean>(false);
+  const [showJourney, setShowJourney] = useState<boolean>(true);
   const [showTechDetails, setShowTechDetails] = useState<boolean>(false);
+  const [scanning, setScanning] = useState<boolean>(false);
+  const [planEpoch, setPlanEpoch] = useState<number>(0);
+
+  const handleRescan = async () => {
+    if (scanning) return;
+    setScanning(true);
+    const t0 = Date.now();
+    try {
+      await onRescanJourney?.();
+    } finally {
+      // Keep the scan moment visible long enough to read (min 600 ms).
+      const elapsed = Date.now() - t0;
+      if (elapsed < 600) await new Promise((r) => setTimeout(r, 600 - elapsed));
+      setScanning(false);
+      setPlanEpoch((n) => n + 1);
+    }
+  };
 
   if (!assetId || (!detail && !telemetry)) {
     return null;
@@ -256,67 +275,202 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
           </button>
         </div>
 
-        {/* Collapsible Journey */}
+        {/* Journey Planner: optimal route + charging stops (Dijkstra) */}
         <div className="px-4 border-b border-line">
-          <button
-            onClick={() => setShowJourney(!showJourney)}
-            className="w-full flex items-center justify-between py-2.5 text-[11px] font-semibold text-ink-2 hover:text-ink"
-          >
-            <span className="uppercase tracking-[0.08em]">Route &amp; stops</span>
-            {showJourney ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-          </button>
+          <div className="flex items-center gap-2 py-2">
+            <button
+              onClick={() => setShowJourney(!showJourney)}
+              className="flex-1 flex items-center justify-between text-[11px] font-semibold text-ink-2 hover:text-ink"
+            >
+              <span className="uppercase tracking-[0.08em] flex items-center gap-2">
+                Route &amp; stops
+                {detail?.journey && (
+                  <span className="normal-case font-mono text-[9px] px-1.5 py-0.5 rounded border border-line bg-surface-2 text-ink-2 tracking-normal">
+                    Dijkstra
+                  </span>
+                )}
+              </span>
+              {showJourney ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
+            <button
+              onClick={handleRescan}
+              disabled={scanning}
+              className="flex items-center gap-1 h-7 px-2 rounded border border-line bg-surface-2 text-[10px] font-medium text-ink-2 hover:text-ink hover:border-ink-3 disabled:opacity-60"
+              title="Recompute the optimal journey — Dijkstra over routes and charging stops"
+            >
+              <RefreshCw className={`w-3 h-3 ${scanning ? 'animate-spin' : ''}`} />
+              {scanning ? 'Scanning' : 'Rescan'}
+            </button>
+          </div>
           {showJourney && (
             <div className="pb-3">
-              {/* Stage: current position */}
-              <div className="flex items-center gap-2.5">
-                <span className="w-2.5 h-2.5 rounded-full border-2 border-ink bg-surface shrink-0" />
-                <span className="text-[12px] font-semibold text-ink">Now</span>
-              </div>
-
-              {/* Leg: drive to the charge stop (or straight to the dock) */}
-              <div className="flex items-center gap-2.5 h-6">
-                <span className="w-2.5 flex justify-center self-stretch shrink-0">
-                  <span className="w-px h-full bg-line" />
-                </span>
-                <span className="font-mono text-[10px] text-ink-3">
-                  Drive {hasChargeBranch ? journeyLegLabel(journeyHub?.distance_km ?? 0) : journeyLegLabel(remainingRoute)}
-                </span>
-              </div>
-
-              {hasChargeBranch && journeyHub ? (
-                <>
-                  {/* Stage: charging stop */}
-                  <div className="flex items-center gap-2.5">
-                    <span className="w-2.5 h-2.5 rounded-full border-2 border-accent bg-accent shrink-0" />
-                    <div className="min-w-0">
-                      <div className="text-[12px] font-semibold text-ink truncate">{journeyHub.name}</div>
-                      <div className="text-[10px] text-ok">
-                        Charge to 80% · {journeyHub.est_charge_min ?? '—'} min
-                        {queueMin > 0 ? ` · queue ${queueMin} min` : ''}
+              {scanning || (!detail && !telemetry) ? (
+                /* Visible scan moment: the planner searching routes + hubs */
+                <div className="space-y-2.5" aria-live="polite">
+                  <div className="flex items-center gap-2 text-[10px] font-semibold text-ink-2 uppercase tracking-[0.08em]">
+                    <RefreshCw className="w-3 h-3 animate-spin" />
+                    Scanning routes &amp; charging hubs
+                  </div>
+                  <div className="vg-scan-bar h-3 w-3/4" />
+                  <div className="vg-scan-bar h-3 w-2/3" />
+                  <div className="vg-scan-bar h-3 w-1/2" />
+                </div>
+              ) : detail?.journey ? (
+                (() => {
+                  const journey = detail.journey;
+                  const socNow = telemetry?.battery?.state_of_charge_pct ?? 0;
+                  const legLabel = (leg: JourneyLeg) =>
+                    leg.kind === 'charge'
+                      ? `Charge · ${leg.charge_min ?? '—'} min${(leg.queue_min ?? 0) > 0 ? ` +${leg.queue_min} queue` : ''}`
+                      : `${leg.distance_km.toFixed(1)} km · ${Math.round(leg.drive_min ?? 0)} min`;
+                  return (
+                    <div key={planEpoch}>
+                      {/* Plan summary: optimal door-to-door under the delay model */}
+                      <div className="mb-2.5 rounded border border-line bg-surface-2 px-2.5 py-1.5 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="flex items-center gap-1.5 text-[10px] font-semibold text-ink">
+                            <span className="font-mono text-[9px] px-1.5 py-0.5 rounded border border-ink-3 text-ink-2">
+                              DIJKSTRA
+                            </span>
+                            {journey.charge_stops === 0
+                              ? 'Direct · no charge needed'
+                              : `Optimal plan · ${journey.charge_stops} charge${journey.charge_stops > 1 ? 's' : ''}`}
+                          </span>
+                          <span className="font-mono text-[10px] tabular-nums text-ink-2">
+                            {Math.round(journey.total_min)} min · {journey.total_km.toFixed(1)} km
+                          </span>
+                        </div>
+                        <div className="font-mono text-[9.5px] text-ink-3">
+                          {(journey.states_explored ?? 0).toLocaleString()} of{' '}
+                          {(journey.state_space ?? 0).toLocaleString()} route+charge states explored
+                        </div>
                       </div>
+                      {!journey.direct.feasible && journey.direct.shortfall_km > 0 && (
+                        <div className="mb-2.5 flex items-start gap-2 rounded border-l-2 border-accent bg-accent-soft px-2.5 py-1.5">
+                          <span className="text-[11px] leading-none mt-0.5">&#9889;</span>
+                          <div className="text-[10px] text-ink leading-relaxed">
+                            Direct route falls{' '}
+                            <strong className="font-mono">{journey.direct.shortfall_km.toFixed(1)} km</strong> short on
+                            range — the planner inserted {journey.charge_stops} charge stop
+                            {journey.charge_stops > 1 ? 's' : ''} to finish the job
+                            {journey.direct.minutes === null
+                              ? ''
+                              : ` (+${Math.round(journey.total_min - journey.direct.minutes)} min)`}.
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Stage: current position */}
+                      <div className="flex items-center gap-2.5">
+                        <span className="w-2.5 h-2.5 rounded-full border-2 border-ink bg-surface shrink-0" />
+                        <span className="text-[12px] font-semibold text-ink">Now</span>
+                        <span className="font-mono text-[10px] text-ink-3 ml-auto">SoC {socNow.toFixed(0)}%</span>
+                      </div>
+
+                      {journey.legs.map((leg, i) => (
+                        <div
+                          key={i}
+                          className="vg-leg-in"
+                          style={{ animationDelay: `${80 + i * 70}ms` }}
+                        >
+                          {/* Leg label along the connector */}
+                          <div className="flex items-center gap-2.5 h-6">
+                            <span className="w-2.5 flex justify-center self-stretch shrink-0">
+                              <span className={`w-px h-full ${leg.kind === 'charge' ? 'bg-accent-soft' : 'bg-line'}`} />
+                            </span>
+                            <span className="font-mono text-[10px] text-ink-3">{legLabel(leg)}</span>
+                            <span className="font-mono text-[10px] text-ink-3 ml-auto tabular-nums">
+                              {leg.soc_start_pct.toFixed(0)}% → {leg.soc_end_pct.toFixed(0)}%
+                            </span>
+                          </div>
+
+                          {/* Stage: the leg's destination */}
+                          {leg.kind === 'charge' ? (
+                            <div className="flex items-center gap-2.5">
+                              <span className="w-2.5 h-2.5 rounded-full border-2 border-accent bg-accent shrink-0" />
+                              <div className="min-w-0">
+                                <div className="text-[12px] font-semibold text-ink truncate">{leg.to_name}</div>
+                                <div className="text-[10px] text-ok">Charging stop {i > 0 ? '' : '· branch to charger'}</div>
+                              </div>
+                            </div>
+                          ) : leg.to_name === 'Delivery dock' ? (
+                            <div className="flex items-center gap-2.5">
+                              <span className="w-2.5 h-2.5 rounded-full border-2 border-ink bg-ink shrink-0" />
+                              <div className="min-w-0">
+                                <div className="text-[12px] font-semibold text-ink truncate">Delivery dock</div>
+                                <div className="text-[10px] text-ink-3 truncate">
+                                  {detail?.corridor_name || 'Bengaluru corridor'}
+                                </div>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-2.5">
+                              <span className="w-2.5 h-2.5 rounded-full border-2 border-ink-2 bg-surface shrink-0" />
+                              <div className="min-w-0">
+                                <div className="text-[12px] font-semibold text-ink truncate">{leg.to_name}</div>
+                                <div className="text-[10px] text-ink-3">Via street route</div>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      ))}
                     </div>
+                  );
+                })()
+              ) : (
+                <>
+                  {/* Stage: current position */}
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-2.5 h-2.5 rounded-full border-2 border-ink bg-surface shrink-0" />
+                    <span className="text-[12px] font-semibold text-ink">Now</span>
                   </div>
 
-                  {/* Leg: charge stop to delivery dock */}
+                  {/* Leg: drive to the charge stop (or straight to the dock) */}
                   <div className="flex items-center gap-2.5 h-6">
                     <span className="w-2.5 flex justify-center self-stretch shrink-0">
                       <span className="w-px h-full bg-line" />
                     </span>
-                    <span className="font-mono text-[10px] text-ink-3">Drive {journeyLegLabel(contKm)}</span>
+                    <span className="font-mono text-[10px] text-ink-3">
+                      Drive {hasChargeBranch ? journeyLegLabel(journeyHub?.distance_km ?? 0) : journeyLegLabel(remainingRoute)}
+                    </span>
+                  </div>
+
+                  {hasChargeBranch && journeyHub ? (
+                    <>
+                      {/* Stage: charging stop */}
+                      <div className="flex items-center gap-2.5">
+                        <span className="w-2.5 h-2.5 rounded-full border-2 border-accent bg-accent shrink-0" />
+                        <div className="min-w-0">
+                          <div className="text-[12px] font-semibold text-ink truncate">{journeyHub.name}</div>
+                          <div className="text-[10px] text-ok">
+                            Charge to 80% · {journeyHub.est_charge_min ?? '—'} min
+                            {queueMin > 0 ? ` · queue ${queueMin} min` : ''}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Leg: charge stop to delivery dock */}
+                      <div className="flex items-center gap-2.5 h-6">
+                        <span className="w-2.5 flex justify-center self-stretch shrink-0">
+                          <span className="w-px h-full bg-line" />
+                        </span>
+                        <span className="font-mono text-[10px] text-ink-3">Drive {journeyLegLabel(contKm)}</span>
+                      </div>
+                    </>
+                  ) : null}
+
+                  {/* Stage: delivery */}
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-2.5 h-2.5 rounded-full border-2 border-ink bg-ink shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-[12px] font-semibold text-ink truncate">Delivery dock</div>
+                      <div className="text-[10px] text-ink-3 truncate">
+                        {detail?.corridor_name || 'Bengaluru corridor'}
+                      </div>
+                    </div>
                   </div>
                 </>
-              ) : null}
-
-              {/* Stage: delivery */}
-              <div className="flex items-center gap-2.5">
-                <span className="w-2.5 h-2.5 rounded-full border-2 border-ink bg-ink shrink-0" />
-                <div className="min-w-0">
-                  <div className="text-[12px] font-semibold text-ink truncate">Delivery dock</div>
-                  <div className="text-[10px] text-ink-3 truncate">
-                    {detail?.corridor_name || 'Bengaluru corridor'}
-                  </div>
-                </div>
-              </div>
+              )}
             </div>
           )}
         </div>

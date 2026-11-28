@@ -298,6 +298,63 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
 
   const detourAnimFrameRef = useRef<number | null>(null);
   const lastDetourKeyRef = useRef<string>('');
+  // Marching-ants flow along the charging branch (detour + continuation).
+  const branchFlowRef = useRef<number | null>(null);
+
+  const stopBranchFlow = () => {
+    if (branchFlowRef.current !== null) {
+      cancelAnimationFrame(branchFlowRef.current);
+      branchFlowRef.current = null;
+    }
+  };
+
+  const startBranchFlow = () => {
+    const map = mapRef.current;
+    if (!map || branchFlowRef.current !== null) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const t0 = performance.now();
+    const tick = (t: number) => {
+      // [2, 2] dash pattern repeats every 4 units; drift one unit per ~55 ms.
+      const offset = -(((t - t0) / 55) % 4);
+      try {
+        map.setPaintProperty('layer-route-detour', 'line-dashoffset', offset as any);
+        map.setPaintProperty('layer-route-continuation', 'line-dashoffset', offset as any);
+      } catch {
+        /* layers not ready yet */
+      }
+      branchFlowRef.current = requestAnimationFrame(tick);
+    };
+    branchFlowRef.current = requestAnimationFrame(tick);
+  };
+
+  // "⚡ Charge stop · auto-routed" badge pinned to the hub at the branch end.
+  const journeyBadgeRef = useRef<maplibregl.Marker | null>(null);
+
+  const removeJourneyBadge = () => {
+    journeyBadgeRef.current?.remove();
+    journeyBadgeRef.current = null;
+  };
+
+  const updateJourneyBadge = (detourCoords: [number, number][]) => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (detourCoords.length < 2) {
+      removeJourneyBadge();
+      return;
+    }
+    // Both the planned branch and the driven detour end at the charge hub.
+    const at = detourCoords[detourCoords.length - 1];
+    if (!journeyBadgeRef.current) {
+      const el = document.createElement('div');
+      el.className = 'vg-journey-badge';
+      el.innerHTML = '<span>&#9889; Charge stop &middot; auto-routed</span>';
+      journeyBadgeRef.current = new maplibregl.Marker({ element: el, anchor: 'bottom' })
+        .setLngLat([at[1], at[0]])
+        .addTo(map);
+    } else {
+      journeyBadgeRef.current.setLngLat([at[1], at[0]]);
+    }
+  };
 
   const [viewMode, setViewMode] = useState<ViewMode>('3d');
   const viewModeRef = useRef<ViewMode>('3d');
@@ -601,7 +658,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
         type: 'line',
         source: 'route-continuation',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': '#22C55E', 'line-width': selWidth(4.5), 'line-opacity': selOpacity(0.95) },
+        paint: { 'line-color': '#22C55E', 'line-width': selWidth(4.5), 'line-opacity': selOpacity(0.95), 'line-dasharray': [2, 2] },
       });
 
       map.addLayer({
@@ -616,7 +673,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
         type: 'line',
         source: 'route-detour',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': '#F59E0B', 'line-width': selWidth(5), 'line-opacity': selOpacity(1.0) },
+        paint: { 'line-color': '#F59E0B', 'line-width': selWidth(5), 'line-opacity': selOpacity(1.0), 'line-dasharray': [2, 2] },
       });
 
       // Routes added above basemap; 3D vans render cleanly in isolated overlay canvas
@@ -628,6 +685,9 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
       if (overlayAnimId) cancelAnimationFrame(overlayAnimId);
       if (overlayRenderer) overlayRenderer.dispose();
       if (detourAnimFrameRef.current) cancelAnimationFrame(detourAnimFrameRef.current);
+      if (branchFlowRef.current) cancelAnimationFrame(branchFlowRef.current);
+      journeyBadgeRef.current?.remove();
+      journeyBadgeRef.current = null;
       map.remove();
       mapRef.current = null;
     };
@@ -897,6 +957,15 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
       setLayerData('route-continuation', layerFeatures('continuation'));
       lastDetourKeyRef.current = '';
       if (detourAnimFrameRef.current) cancelAnimationFrame(detourAnimFrameRef.current);
+      const previewHasBranch = Object.values(previewPolylines ?? {}).some(
+        (p) => (p?.detour?.coordinates?.length ?? 0) >= 2 || (p?.continuation?.coordinates?.length ?? 0) >= 2,
+      );
+      if (previewHasBranch) {
+        startBranchFlow();
+      } else {
+        stopBranchFlow();
+      }
+      removeJourneyBadge();
       if (destDockMarkerRef.current) {
         destDockMarkerRef.current.remove();
         destDockMarkerRef.current = null;
@@ -933,11 +1002,21 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
     setLayerData('route-continuation', layerFeatures('continuation'));
 
     const detourCoords = polylines.detour?.coordinates || [];
+    const contCoords = polylines.continuation?.coordinates || [];
+    updateJourneyBadge(detourCoords);
     if (detourCoords.length < 2) {
       setLayerData('route-detour', layerFeatures('detour'));
       lastDetourKeyRef.current = '';
+      if (contCoords.length >= 2) {
+        startBranchFlow();
+      } else {
+        stopBranchFlow();
+      }
       return;
     }
+
+    // The charging branch flows (marching ants) while it is on screen.
+    startBranchFlow();
 
     const currentDetourKey = `${selectedAssetId}:${detourCoords.length}:${detourCoords[0][0]}:${detourCoords[detourCoords.length - 1][0]}`;
     if (currentDetourKey !== lastDetourKeyRef.current) {
@@ -1051,7 +1130,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
           {polylines.detour?.coordinates?.length > 1 && (
             <div className="flex items-center space-x-2">
               <span className="w-4 h-1.5 rounded-full bg-[#D97706]" />
-              <span className="text-ink-2">Detour to Charger</span>
+              <span className="text-ink-2">Charging Branch (animated)</span>
             </div>
           )}
           {polylines.continuation?.coordinates?.length > 1 && (

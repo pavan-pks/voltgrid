@@ -226,6 +226,16 @@ def classify_fleet_state(
     remaining_route_km: float,
 ) -> FleetState:
     """Determine deterministic fleet_state from enriched telemetry metrics."""
+    # A plan in progress outranks the condition that triggered it: the vehicle
+    # is already charging or en route to a charger, so the operational fact is
+    # the mitigation, not the severity. Severe findings still surface through
+    # the alert channel; re-dispatching an executing plan only causes churn.
+    if is_charging:
+        return "CHARGING"
+
+    if is_rerouting:
+        return "REROUTING"
+
     if (
         temp_max_c >= THERMAL_CRIT_TEMP_MAX_C
         or temp_avg_c >= THERMAL_CRIT_TEMP_AVG_C
@@ -233,17 +243,11 @@ def classify_fleet_state(
     ):
         return "CRITICAL_THERMAL"
 
-    if not is_charging and (
+    if (
         reachable_ratio < RANGE_CRIT_RATIO
         or (soc_pct <= RANGE_CRIT_SOC_PCT and remaining_route_km > effective_range_km)
     ):
         return "CRITICAL_RANGE"
-
-    if is_charging:
-        return "CHARGING"
-
-    if is_rerouting:
-        return "REROUTING"
 
     if (
         temp_max_c >= THERMAL_WATCH_TEMP_MAX_C

@@ -55,6 +55,27 @@ logging.basicConfig(
 )
 logger = logging.getLogger("voltgrid.simulator")
 
+# Demo energy compression: the pack visibly drains DRAIN_ACCEL times faster than
+# physics so charging / rerouting cycles play out within a short demo session.
+# Every arrival-SoC projection (this module, the demo feed, autopilot) must use
+# the same factor or reserve checks fire far too late.
+DRAIN_ACCEL = 3.0
+
+
+def _autopilot_enabled() -> bool:
+    """Whether the console's Autopilot (Auto toggle) is currently on.
+
+    The simulator's pre-job charge detours are autopilot behaviour: with Auto
+    off the operator is in charge, so the vehicle takes the job as-is and may
+    limp to its floor — the operator can dispatch a charge manually.
+    """
+    try:
+        from backend.autopilot import is_enabled
+
+        return bool(is_enabled())
+    except Exception:
+        return True
+
 VehicleMode = Literal["DRIVING", "REROUTING", "CHARGING", "RESUMED"]
 
 
@@ -118,6 +139,7 @@ class VehicleSimState:
         self.segment_idx = 0
         self.segment_progress_km = 0.0
         self.current_lat, self.current_lon = self.current_waypoints[0]
+        self.current_heading = 0.0
 
         self.soc_pct = self.profile.initial_soc_pct
         self.soh_pct = self.profile.initial_soh_pct
@@ -218,20 +240,21 @@ class VehicleSimState:
         self.extra_remaining_km = 0.0
         self.mission_complete = False
 
-        # Pre-job feasibility check: ensure we can finish the new job above 15% + escape buffer
+        # Pre-job feasibility check: ensure we can finish the new job above 15% + escape buffer.
+        # Projections use DRAIN_ACCEL so they match the pack's actual drain rate.
         seg_lens = compute_segment_lengths_km(waypoints)
         next_route_km = sum(seg_lens)
         wh_per_km = 145.0 * self.profile.wh_per_km_factor
         usable_kwh = max(self.profile.battery_capacity_kwh * (self.soh_pct / 100.0), 1.0)
-        trip_energy_kwh = (next_route_km * wh_per_km) / 1000.0
+        trip_energy_kwh = (next_route_km * wh_per_km) / 1000.0 * DRAIN_ACCEL
         proj_arr_soc = self.soc_pct - (trip_energy_kwh / usable_kwh) * 100.0
 
         try:
             from backend.charger_router import nearest_hub_distance_km, score_hubs_for_vehicle
 
             escape_km = nearest_hub_distance_km(dest_lat, dest_lon)
-            escape_soc = ((escape_km * wh_per_km) / 1000.0 / usable_kwh) * 100.0
-            if proj_arr_soc < 15.0 or (proj_arr_soc - escape_soc) < 8.0:
+            escape_soc = ((escape_km * wh_per_km) / 1000.0 / usable_kwh) * 100.0 * DRAIN_ACCEL
+            if (proj_arr_soc < 15.0 or (proj_arr_soc - escape_soc) < 8.0) and _autopilot_enabled():
                 effective_range = (usable_kwh * (self.soc_pct / 100.0) * 1000.0) / max(wh_per_km, 60.0)
                 scored = score_hubs_for_vehicle(
                     self.current_lat,
@@ -323,6 +346,9 @@ class VehicleSimState:
                 self.is_charging = False
                 self.charging_power_kw = 0.0
                 self.target_hub_id = None
+                # The resume route is exact street geometry; the original
+                # corridor's display extra must not inflate remaining distance.
+                self.extra_remaining_km = 0.0
                 # Route from charging hub to the current mission destination along shortest OSRM streets
                 dest_lat, dest_lon = self.current_dest
                 try:
@@ -377,10 +403,12 @@ class VehicleSimState:
             self.current_lon = lon
             self.current_heading = heading
 
-            # Electrical & consumption model (visible discharge rate aligned with 6x pacing)
+            # Electrical & consumption model. The pack drains DRAIN_ACCEL times
+            # faster than physics so charge/reroute cycles appear within a short
+            # demo session — every arrival-SoC projection must use the same factor.
             wh_per_km = 145.0 * self.profile.wh_per_km_factor
             energy_used_kwh = (wh_per_km * distance_km) / 1000.0
-            soc_delta_pct = (energy_used_kwh / max(usable_capacity_kwh, 1.0)) * 100.0 * 3.0
+            soc_delta_pct = (energy_used_kwh / max(usable_capacity_kwh, 1.0)) * 100.0 * DRAIN_ACCEL
             self.soc_pct = max(3.0, self.soc_pct - soc_delta_pct)
 
             battery_voltage = round(305.0 + (self.soc_pct / 100.0) * 45.0, 2)
@@ -405,12 +433,19 @@ class VehicleSimState:
             else:
                 remaining_route_km = round(corridor_rem_km + self.extra_remaining_km, 2)
 
-            # Thermal behavior during driving
-            if self.profile.scenario == "thermal_stress" and self.mode != "RESUMED":
-                self.temp_avg_c = min(49.8, self.temp_avg_c + 0.25)
-                self.temp_max_c = min(52.8, round(self.temp_avg_c + 2.6, 2))
-                self.coolant_inlet_c = min(38.0, self.coolant_inlet_c + 0.12)
-                self.coolant_outlet_c = min(48.2, round(self.coolant_inlet_c + 5.8 + min(4.0, self.tick_count * 0.16), 2))
+            # Thermal behavior during driving: workload heating is distance-based
+            # (a pack warms as it works), so pacing never changes the story, and
+            # the coolant delta stays bounded below the 5.5 °C watch trigger
+            # except under genuine stress.
+            if self.profile.scenario == "thermal_stress":
+                self.temp_avg_c += 0.42 * distance_km - max(0.0, (self.temp_avg_c - 38.0) * 0.012)
+                self.temp_avg_c = min(47.2, max(29.5, self.temp_avg_c))
+                self.temp_max_c = round(self.temp_avg_c + 2.2, 2)
+                self.coolant_inlet_c = round(28.0 + (self.temp_avg_c - 30.0) * 0.45, 2)
+                self.coolant_outlet_c = round(
+                    self.coolant_inlet_c + 2.4 + min(2.2, max(0.0, (self.temp_avg_c - 38.0) * 0.45)),
+                    2,
+                )
             else:
                 ambient_target = 32.5 if self.profile.scenario == "normal" else 35.0
                 self.temp_avg_c += (ambient_target - self.temp_avg_c) * 0.05

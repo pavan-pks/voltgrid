@@ -169,6 +169,28 @@ def get_vehicle_detail(asset_id: str, hub_id: Optional[str] = None) -> Dict[str,
         telemetry.get("battery_capacity_kwh", profile.battery_capacity_kwh or DEFAULT_BATTERY_CAPACITY_KWH)
     )
 
+    # ---- Optimal door-to-door journey (Dijkstra with charging stops) ------
+    # Scans the whole trip and inserts charging stops where the pack cannot
+    # make it; drives the animated charging branch and the Route & stops panel.
+    journey: Optional[Dict[str, Any]] = None
+    if corridor_dest is not None:
+        try:
+            from backend.journey_planner import plan_journey
+
+            journey = plan_journey(
+                curr_lat,
+                curr_lon,
+                corridor_dest[0],
+                corridor_dest[1],
+                soc,
+                usable_kwh=max(battery_capacity_kwh * (soh / 100.0), 1.0),
+                wh_per_km=wh_per_km,
+                drain_scale=float(os.environ.get("VOLTGRID_DRAIN_SCALE", "1.0")),
+            ).to_dict()
+        except Exception:
+            logger.exception("Journey planning failed for %s", asset_id)
+            journey = None
+
     # Rank charging hubs with Mathematical MCDA Optimization
     scored_hubs = score_hubs_for_vehicle(
         vehicle_lat=curr_lat,
@@ -194,13 +216,11 @@ def get_vehicle_detail(asset_id: str, hub_id: Optional[str] = None) -> Dict[str,
         recommended_hub = next((h for h in scored_hubs if h["hub_id"] == hub_id.upper().strip()), None) or (
             scored_hubs[0] if scored_hubs else None
         )
-    elif is_charging_leg:
-        recommended_hub = (
-            next((h for h in scored_hubs if h["hub_id"] == active_hub_id), None)
-            if active_hub_id
-            else None
-        ) or (scored_hubs[0] if scored_hubs else None)
+    elif is_charging_leg and active_hub_id:
+        recommended_hub = next((h for h in scored_hubs if h["hub_id"] == active_hub_id), None)
     else:
+        # Unknown target hub: never fabricate one — a detour drawn to the wrong
+        # hub is worse than no detour at all.
         recommended_hub = None
 
     polylines = build_split_polylines(
@@ -212,15 +232,35 @@ def get_vehicle_detail(asset_id: str, hub_id: Optional[str] = None) -> Dict[str,
     )
 
     if is_charging_leg and not hub_id:
-        detour_path = polylines["detour"]["coordinates"]
-        if len(detour_path) < 2:
-            detour_path = polylines["reachable"]["coordinates"] + polylines["shortfall"]["coordinates"]
+        # The charging leg is drawn from the route the vehicle is ACTUALLY
+        # following (its live waypoints), not from a fresh origin-based solve —
+        # a re-solved path wobbles as the van moves and can diverge from the
+        # driven detour. Only fall back to the OSRM solve when no live slice exists.
+        driven_path = polylines["reachable"]["coordinates"] + polylines["shortfall"]["coordinates"]
+        detour_path = driven_path if len(driven_path) >= 2 else polylines["detour"]["coordinates"]
         polylines = {
             "reachable": {"color": "#2563EB", "coordinates": []},
             "shortfall": {"color": "#94A3B8", "coordinates": []},
             "detour": {"color": "#D97706", "coordinates": detour_path},
             "continuation": polylines["continuation"],
         }
+    elif journey and not hub_id and journey.get("charge_stops", 0) > 0:
+        # The optimal plan needs charging: show the PLANNED charging branch —
+        # first drive leg to the hub (amber, animated) and the onward legs
+        # (green) — instead of a delivery path the pack cannot finish.
+        drive_legs = [
+            leg for leg in journey.get("legs", []) if leg.get("kind") == "drive" and len(leg.get("waypoints") or []) >= 2
+        ]
+        if drive_legs:
+            cont_coords: list = []
+            for leg in drive_legs[1:]:
+                cont_coords.extend(leg["waypoints"])
+            polylines = {
+                "reachable": {"color": "#2563EB", "coordinates": []},
+                "shortfall": {"color": "#94A3B8", "coordinates": []},
+                "detour": {"color": "#D97706", "coordinates": drive_legs[0]["waypoints"]},
+                "continuation": {"color": "#16A34A", "coordinates": cont_coords},
+            }
 
     return {
         "asset_id": asset_id,
@@ -228,6 +268,7 @@ def get_vehicle_detail(asset_id: str, hub_id: Optional[str] = None) -> Dict[str,
         "telemetry": telemetry,
         "scored_hubs": scored_hubs,
         "target_hub_id": recommended_hub["hub_id"] if recommended_hub else active_hub_id,
+        "journey": journey,
         "polylines": polylines,
     }
 
