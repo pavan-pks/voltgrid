@@ -6,6 +6,12 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { Box, Crosshair, Layers, Users } from 'lucide-react';
 import { EVTelemetry, ChargingHub, RoutePolylines } from '../types/telemetry';
 import { sanitizeLatLng, toMaplibreLine } from '../lib/geo';
+import { Theme } from '../lib/theme';
+
+const BASEMAP_STYLES: Record<Theme, string> = {
+  light: 'https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json',
+  dark: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
+};
 
 interface BengaluruMap25DProps {
   fleet: Record<string, EVTelemetry>;
@@ -13,6 +19,7 @@ interface BengaluruMap25DProps {
   selectedAssetId: string | null;
   polylines: RoutePolylines | null;
   onSelectVehicle: (assetId: string | null) => void;
+  theme: Theme;
 }
 
 interface AnimatedVehicleState {
@@ -182,10 +189,10 @@ function createDestinationDockHTML(): string {
   return `
     <div style="display:flex; flex-direction:column; align-items:center; transform:translateY(-6px);">
       <div style="
-        background:#0F172A;
-        color:#FFFFFF;
-        border:1.5px solid #2563EB;
-        border-radius:6px;
+        background:var(--ink);
+        color:var(--canvas);
+        border:1.5px solid var(--accent);
+        border-radius:4px;
         padding:3px 8px;
         font-family:'Plus Jakarta Sans', sans-serif;
         font-size:10px;
@@ -194,13 +201,12 @@ function createDestinationDockHTML(): string {
         align-items:center;
         gap:5px;
         white-space:nowrap;
-        box-shadow:0 2px 6px rgba(15,23,42,0.28);
       ">
-        <span style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:4px; background:#2563EB; color:#FFFFFF; font-size:9px; font-weight:800;">D</span>
+        <span style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:3px; background:var(--accent); color:#FFFFFF; font-size:9px; font-weight:800;">D</span>
         <span>DELIVERY DOCK</span>
       </div>
-      <div style="width:2px; height:8px; background:#2563EB;"></div>
-      <div style="width:10px; height:10px; border-radius:2px; background:#2563EB; border:2px solid #FFFFFF; box-shadow:0 1px 3px rgba(0,0,0,0.3);"></div>
+      <div style="width:2px; height:8px; background:var(--accent);"></div>
+      <div style="width:10px; height:10px; border-radius:2px; background:var(--accent); border:2px solid var(--surface);"></div>
     </div>
   `;
 }
@@ -209,10 +215,10 @@ function createChargingStationHTML(hubId: string, name: string, ports: number, p
   return `
     <div style="display:flex; flex-direction:column; align-items:center; cursor:pointer; transform:translateY(-10px);">
       <div style="
-        background:#FFFFFF;
-        color:#0F172A;
-        border:1.5px solid #16A34A;
-        border-radius:6px;
+        background:var(--surface);
+        color:var(--ink);
+        border:1.5px solid var(--ok);
+        border-radius:4px;
         padding:3px 7px;
         font-family:'Plus Jakarta Sans', sans-serif;
         font-size:10px;
@@ -221,14 +227,13 @@ function createChargingStationHTML(hubId: string, name: string, ports: number, p
         align-items:center;
         gap:5px;
         white-space:nowrap;
-        box-shadow:0 2px 6px rgba(15,23,42,0.18);
       ">
-        <span style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:4px; background:#16A34A; color:#FFFFFF; font-size:9px; font-weight:800;">EV</span>
+        <span style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:3px; background:var(--ok); color:#FFFFFF; font-size:9px; font-weight:800;">EV</span>
         <span>${hubId}</span>
-        <span style="color:#64748B; font-family:'JetBrains Mono', monospace; font-size:9px;">${powerKw}kW · ${ports} free</span>
+        <span style="color:var(--ink-3); font-family:'JetBrains Mono', monospace; font-size:9px;">${powerKw}kW · ${ports} free</span>
       </div>
-      <div style="width:2px; height:8px; background:#16A34A;"></div>
-      <div style="width:8px; height:8px; border-radius:50%; background:#16A34A; border:2px solid #FFFFFF; box-shadow:0 1px 3px rgba(0,0,0,0.3);"></div>
+      <div style="width:2px; height:8px; background:var(--ok);"></div>
+      <div style="width:8px; height:8px; border-radius:50%; background:var(--ok); border:2px solid var(--surface);"></div>
     </div>
   `;
 }
@@ -239,6 +244,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
   selectedAssetId,
   polylines,
   onSelectVehicle,
+  theme,
 }) => {
   const mapContainer = useRef<HTMLDivElement>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -270,7 +276,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
 
     const map = new maplibregl.Map({
       container: mapContainer.current,
-      style: 'https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json',
+      style: BASEMAP_STYLES[theme],
       center: [77.6100, 12.9550],
       zoom: 12.2,
       pitch: 45,
@@ -553,7 +559,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
       map.remove();
       mapRef.current = null;
     };
-  }, []);
+  }, [theme]);
 
   const toggle25D = () => {
     const map = mapRef.current;
@@ -693,10 +699,10 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
 
       el.innerHTML = `
         <div style="
-          background:${isSelected ? '#0F172A' : '#FFFFFF'};
-          color:${isSelected ? '#FFFFFF' : '#0F172A'};
+          background:${isSelected ? 'var(--ink)' : 'var(--surface)'};
+          color:${isSelected ? 'var(--canvas)' : 'var(--ink)'};
           border:1.5px solid ${statusColor};
-          border-radius:6px;
+          border-radius:4px;
           padding:2px 7px;
           font-family:'JetBrains Mono', monospace;
           font-size:10px;
@@ -705,12 +711,11 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
           align-items:center;
           gap:5px;
           white-space:nowrap;
-          box-shadow:0 2px 6px rgba(15,23,42,0.2);
         ">
           <span style="width:7px; height:7px; border-radius:50%; background:${statusColor}; display:inline-block;"></span>
           <span>${assetId}</span>
-          <span style="color:${isSelected ? '#38BDF8' : '#2563EB'};">${soc}%</span>
-          ${isSelected ? `<span style="font-family:'Plus Jakarta Sans', sans-serif; font-size:9px; color:#94A3B8; font-weight:500;">· ${stateText}</span>` : ''}
+          <span style="color:${isSelected ? 'var(--accent)' : 'var(--accent)'};">${soc}%</span>
+          ${isSelected ? `<span style="font-family:'Plus Jakarta Sans', sans-serif; font-size:9px; color:var(--ink-2); font-weight:500;">· ${stateText}</span>` : ''}
         </div>
       `;
     });
@@ -894,16 +899,16 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
   }, [selectedAssetId, polylines]);
 
   return (
-    <div className="flex-1 relative h-full w-full bg-[#F8FAFC]">
+    <div className="flex-1 relative h-full w-full bg-canvas">
       <div ref={mapContainer} className="absolute inset-0 w-full h-full" />
       <canvas ref={overlayCanvasRef} className="absolute inset-0 w-full h-full pointer-events-none z-10" />
 
       {/* Top-Left Map Controls */}
-      <div className="absolute top-3 left-3 z-20 flex flex-wrap items-center gap-1.5 bg-white/95 border border-[#E2E8F0] rounded-[6px] p-1 select-none">
+      <div className="absolute top-3 left-3 z-20 flex flex-wrap items-center gap-1 bg-surface border border-line rounded p-1 select-none">
         <button
           onClick={toggle25D}
-          className={`h-7 px-2.5 text-[11px] font-semibold rounded-[4px] flex items-center space-x-1.5 transition-colors ${
-            is25D ? 'bg-[#0F172A] text-white' : 'text-[#475569] hover:bg-[#F1F5F9]'
+          className={`h-7 px-2.5 text-[11px] font-semibold rounded-[3px] flex items-center space-x-1.5 transition-colors ${
+            is25D ? 'bg-ink text-canvas' : 'text-ink-2 hover:bg-surface-2'
           }`}
         >
           <Box className="w-3.5 h-3.5" />
@@ -911,8 +916,8 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
         </button>
         <button
           onClick={toggle25D}
-          className={`h-7 px-2.5 text-[11px] font-semibold rounded-[4px] flex items-center space-x-1.5 transition-colors ${
-            !is25D ? 'bg-[#0F172A] text-white' : 'text-[#475569] hover:bg-[#F1F5F9]'
+          className={`h-7 px-2.5 text-[11px] font-semibold rounded-[3px] flex items-center space-x-1.5 transition-colors ${
+            !is25D ? 'bg-ink text-canvas' : 'text-ink-2 hover:bg-surface-2'
           }`}
         >
           <Layers className="w-3.5 h-3.5" />
@@ -923,11 +928,9 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
           <>
             <button
               onClick={() => setDroneMode((prev) => !prev)}
-              title="Toggle 60° Drone Follow Camera"
-              className={`h-7 px-2.5 text-[11px] font-semibold rounded-[4px] flex items-center space-x-1.5 transition-colors ${
-                droneMode
-                  ? 'bg-[#D97706] text-white'
-                  : 'bg-[#F1F5F9] text-[#475569] hover:bg-[#E2E8F0]'
+              title="Toggle drone follow camera"
+              className={`h-7 px-2.5 text-[11px] font-semibold rounded-[3px] flex items-center space-x-1.5 transition-colors ${
+                droneMode ? 'bg-ink text-canvas' : 'text-ink-2 hover:bg-surface-2'
               }`}
             >
               <Crosshair className="w-3.5 h-3.5" />
@@ -936,7 +939,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
 
             <button
               onClick={handleResetToFleetView}
-              className="h-7 px-3 text-[11px] font-bold rounded-[4px] bg-[#2563EB] hover:bg-[#1D4ED8] text-white flex items-center space-x-1.5 transition-colors"
+              className="h-7 px-3 text-[11px] font-semibold rounded-[3px] bg-ink text-canvas hover:opacity-90 flex items-center space-x-1.5 transition-opacity"
             >
               <Users className="w-3.5 h-3.5" />
               <span>Show All Vans</span>
@@ -945,32 +948,32 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
         )}
       </div>
 
-      {/* Plain-English Route Legend */}
+      {/* Route legend */}
       {selectedAssetId && polylines && (
-        <div className="absolute bottom-4 left-4 bg-white/95 border border-[#E2E8F0] rounded-[6px] p-2.5 text-[11px] space-y-1.5 select-none z-10">
-          <div className="font-semibold text-[#0F172A] text-[10px] uppercase tracking-wider mb-1">
+        <div className="absolute bottom-4 left-4 bg-surface border border-line rounded p-2.5 text-[11px] space-y-1.5 select-none z-10">
+          <div className="font-semibold text-ink text-[10px] uppercase tracking-[0.08em] mb-1">
             Trip Route Guide
           </div>
           <div className="flex items-center space-x-2">
-            <span className="w-4 h-1.5 rounded-full bg-[#3B82F6] border border-[#1E40AF]" />
-            <span className="text-[#334155]">Can Reach on Current Battery</span>
+            <span className="w-4 h-1.5 rounded-full bg-[#2563EB]" />
+            <span className="text-ink-2">Can Reach on Current Battery</span>
           </div>
           {polylines.shortfall?.coordinates?.length > 1 && (
             <div className="flex items-center space-x-2">
-              <span className="w-4 h-1 border-t-2 border-dashed border-[#64748B]" />
-              <span className="text-[#64748B]">Battery Runs Out Before Here</span>
+              <span className="w-4 h-1 border-t-2 border-dashed border-ink-3" />
+              <span className="text-ink-3">Battery Runs Out Before Here</span>
             </div>
           )}
           {polylines.detour?.coordinates?.length > 1 && (
             <div className="flex items-center space-x-2">
-              <span className="w-4 h-1.5 rounded-full bg-[#F59E0B] border border-[#92400E]" />
-              <span className="text-[#B45309] font-medium">Detour to Charger</span>
+              <span className="w-4 h-1.5 rounded-full bg-[#D97706]" />
+              <span className="text-ink-2">Detour to Charger</span>
             </div>
           )}
           {polylines.continuation?.coordinates?.length > 1 && (
             <div className="flex items-center space-x-2">
-              <span className="w-4 h-1.5 rounded-full bg-[#22C55E] border border-[#166534]" />
-              <span className="text-[#15803D] font-medium">After Charging to Destination</span>
+              <span className="w-4 h-1.5 rounded-full bg-[#16A34A]" />
+              <span className="text-ink-2">After Charging to Destination</span>
             </div>
           )}
         </div>

@@ -1,7 +1,9 @@
 import React from 'react';
-import { Activity, AlertTriangle, RefreshCw, SlidersHorizontal, Zap } from 'lucide-react';
+import { RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { EVTelemetry, AlertEvent } from '../types/telemetry';
 import { AppView } from './DocumentationView';
+import { ThemeToggle } from './ThemeToggle';
+import { Theme } from '../lib/theme';
 
 interface TopBarProps {
   fleet: Record<string, EVTelemetry>;
@@ -14,6 +16,8 @@ interface TopBarProps {
   onToggleRoster: () => void;
   activeView: AppView;
   onChangeView: (view: AppView) => void;
+  theme: Theme;
+  onToggleTheme: () => void;
 }
 
 const NAV_ITEMS: { id: AppView; label: string }[] = [
@@ -34,32 +38,28 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleRoster,
   activeView,
   onChangeView,
+  theme,
+  onToggleTheme,
 }) => {
-  const criticalCount = alerts.filter(a => a.severity === 'CRITICAL').length;
-  const watchCount = alerts.filter(a => a.severity === 'WATCH').length;
-  const chargingCount = Object.values(fleet).filter(v => v.charging?.is_charging || v.fleet_state === 'CHARGING').length;
+  const criticalCount = alerts.filter((a) => a.severity === 'CRITICAL').length;
+  const watchCount = alerts.filter((a) => a.severity === 'WATCH').length;
 
   return (
-    <header className="h-[48px] bg-white border-b border-[#E2E8F0] px-4 flex items-center justify-between select-none shrink-0 z-30">
-      {/* Brand Identity & Section Navigation */}
-      <div className="flex items-center space-x-4">
+    <header className="h-12 bg-surface border-b border-line px-4 flex items-center justify-between select-none shrink-0 z-30">
+      {/* Brand + section navigation */}
+      <div className="flex items-center h-full space-x-5">
         <button
           type="button"
           onClick={() => onChangeView('console')}
-          className="flex items-center space-x-2.5 text-left hover:opacity-90 transition-opacity"
+          className="flex items-center space-x-2 text-left"
         >
-          <div className="w-7 h-7 rounded-[6px] bg-[#0F172A] flex items-center justify-center text-white font-bold text-sm tracking-tight">
+          <div className="w-6 h-6 rounded bg-ink text-canvas flex items-center justify-center font-bold text-[12px] tracking-tight">
             V
           </div>
-          <div className="flex items-baseline space-x-2">
-            <span className="font-semibold text-[15px] tracking-[-0.02em] text-[#0F172A]">VoltGrid</span>
-            <span className="text-[11px] text-[#64748B] tracking-normal font-normal hidden lg:inline">
-              Bengaluru Fleet Dispatch
-            </span>
-          </div>
+          <span className="font-bold text-[15px] tracking-[-0.03em] text-ink">VoltGrid</span>
         </button>
 
-        <nav aria-label="Sections" className="flex items-center space-x-1 pl-2 border-l border-[#E2E8F0]">
+        <nav aria-label="Sections" className="flex items-center h-full space-x-4">
           {NAV_ITEMS.map((item) => {
             const isActive = activeView === item.id;
             return (
@@ -68,10 +68,10 @@ export const TopBar: React.FC<TopBarProps> = ({
                 type="button"
                 onClick={() => onChangeView(item.id)}
                 aria-current={isActive ? 'page' : undefined}
-                className={`h-7 px-2.5 rounded-[6px] text-[12px] font-medium transition-colors ${
+                className={`h-full text-[11px] font-semibold uppercase tracking-[0.08em] border-b-2 -mb-px transition-colors ${
                   isActive
-                    ? 'bg-[#F1F5F9] text-[#0F172A] font-semibold'
-                    : 'text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC]'
+                    ? 'text-ink border-accent'
+                    : 'text-ink-3 border-transparent hover:text-ink'
                 }`}
               >
                 {item.label}
@@ -81,88 +81,62 @@ export const TopBar: React.FC<TopBarProps> = ({
         </nav>
       </div>
 
-      {/* Fleet Live KPI Badges */}
-      <div className="flex items-center space-x-2 sm:space-x-3 text-[12px]">
-        {/* Stream Link Status */}
-        <div className="flex items-center space-x-1.5 px-2.5 py-1 rounded-[6px] bg-[#F1F5F9] border border-[#E2E8F0]">
-          <span
-            className={`w-2 h-2 rounded-full ${
-              wsConnected ? 'bg-[#16A34A]' : 'bg-[#DC2626]'
-            }`}
-          />
-          <span className="text-[#475569] font-medium hidden md:inline">
-            {wsConnected ? 'Stream Active' : 'Disconnected'}
-          </span>
-        </div>
-
-        {/* Active Vehicles */}
-        <div className="flex items-center space-x-1.5 px-2.5 py-1 rounded-[6px] bg-[#F8FAFC] border border-[#E2E8F0]">
-          <span className="text-[#64748B]">Fleet:</span>
-          <span className="font-semibold tabular-nums text-[#0F172A]">{Object.keys(fleet).length}/5</span>
-        </div>
-
-        {/* Charging Badge */}
-        {chargingCount > 0 && (
-          <div className="flex items-center space-x-1.5 px-2.5 py-1 rounded-[6px] bg-[#DCFCE7] border border-[#86EFAC] text-[#166534]">
-            <Zap className="w-3.5 h-3.5" />
-            <span className="font-semibold tabular-nums">{chargingCount} Charging</span>
-          </div>
-        )}
-
-        {/* Alert Summary Pill */}
+      {/* Live status strip */}
+      <div className="hidden lg:flex items-center space-x-4 font-mono text-[11px] tabular-nums text-ink-2">
+        <span className="flex items-center space-x-1.5">
+          <span className={`w-1.5 h-1.5 rounded-full ${wsConnected ? 'bg-ok' : 'bg-bad'}`} />
+          <span>{wsConnected ? 'Live' : 'Offline'}</span>
+        </span>
+        <span>
+          Fleet <span className="text-ink font-semibold">{Object.keys(fleet).length}/5</span>
+        </span>
         {criticalCount > 0 ? (
-          <div className="flex items-center space-x-1.5 px-2.5 py-1 rounded-[6px] bg-[#FEE2E2] border border-[#FCA5A5] text-[#991B1B] animate-critical-pulse">
-            <AlertTriangle className="w-3.5 h-3.5" />
-            <span className="font-semibold tabular-nums">{criticalCount} Critical</span>
-          </div>
+          <span className="text-bad font-semibold animate-critical-pulse rounded">
+            {criticalCount} critical
+          </span>
         ) : watchCount > 0 ? (
-          <div className="flex items-center space-x-1.5 px-2.5 py-1 rounded-[6px] bg-[#FEF3C7] border border-[#FCD34D] text-[#92400E]">
-            <AlertTriangle className="w-3.5 h-3.5" />
-            <span className="font-semibold tabular-nums">{watchCount} Watch</span>
-          </div>
+          <span className="text-warn font-semibold">{watchCount} watch</span>
         ) : (
-          <div className="flex items-center space-x-1.5 px-2.5 py-1 rounded-[6px] bg-[#F8FAFC] border border-[#E2E8F0] text-[#16A34A]">
-            <Activity className="w-3.5 h-3.5" />
-            <span className="font-medium text-[11px]">All Nominal</span>
-          </div>
+          <span className="text-ok">All nominal</span>
         )}
       </div>
 
-      {/* Action Controls */}
-      <div className="flex items-center space-x-1.5 sm:space-x-2">
+      {/* Actions */}
+      <div className="flex items-center space-x-2">
         {activeView === 'console' && (
           <button
             onClick={onToggleRoster}
-            title="Toggle Fleet Roster sidebar"
-            className={`h-8 px-2.5 text-[12px] font-medium rounded-[6px] border border-[#E2E8F0] flex items-center space-x-1.5 transition-colors ${
-              showRoster ? 'bg-[#0F172A] text-white' : 'bg-white hover:bg-[#F1F5F9] text-[#475569]'
+            title="Toggle fleet roster"
+            className={`h-8 px-3 rounded border text-[12px] font-medium transition-colors ${
+              showRoster
+                ? 'bg-ink text-canvas border-ink'
+                : 'bg-surface text-ink-2 border-line hover:bg-surface-2 hover:text-ink'
             }`}
           >
-            <span className="font-semibold">Roster</span>
-            <span className={`text-[10px] px-1 py-0.2 rounded font-mono ${showRoster ? 'bg-white/20' : 'bg-[#E2E8F0]'}`}>
-              {Object.keys(fleet).length}
-            </span>
+            Roster
           </button>
         )}
 
         <button
           onClick={onResetDemo}
           disabled={isResetting}
-          title="Reset demo simulator to initial corridor states"
-          className="h-8 px-2 text-[12px] font-medium rounded-[6px] border border-[#E2E8F0] bg-[#FFFFFF] hover:bg-[#F1F5F9] text-[#475569] flex items-center space-x-1.5 transition-colors disabled:opacity-50"
+          title="Reset demo to initial corridor states"
+          className="h-8 px-3 rounded border border-line bg-surface text-ink-2 hover:text-ink hover:bg-surface-2 text-[12px] font-medium flex items-center space-x-1.5 transition-colors disabled:opacity-50"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${isResetting ? 'animate-spin' : ''}`} />
-          <span className="hidden md:inline">Reset Demo</span>
+          <span className="hidden md:inline">Reset</span>
         </button>
 
         <button
           onClick={onOpenSimControls}
-          title="Open Simulation Scenarios Drawer"
-          className="h-8 px-2.5 text-[12px] font-medium rounded-[6px] bg-[#0F172A] hover:bg-[#1E293B] text-white flex items-center space-x-1.5 transition-colors"
+          title="Open simulation scenarios"
+          className="h-8 px-3 rounded bg-ink text-canvas hover:opacity-90 text-[12px] font-medium flex items-center space-x-1.5 transition-opacity"
         >
           <SlidersHorizontal className="w-3.5 h-3.5" />
-          <span className="hidden md:inline">Controls</span>
+          <span className="hidden md:inline">Simulate</span>
         </button>
+
+        <ThemeToggle theme={theme} onToggle={onToggleTheme} />
       </div>
     </header>
   );

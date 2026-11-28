@@ -85,7 +85,7 @@ def clear_active_alerts(
     return cleared
 
 
-def _reconcile_active_alerts(asset_id: str, enriched_record: Dict[str, Any]) -> None:
+def reconcile_active_alerts(asset_id: str, enriched_record: Dict[str, Any]) -> None:
     """Drop active alerts whose condition no longer holds in the latest telemetry.
 
     Reuses the exact Condense alert thresholds so recovery semantics match
@@ -123,11 +123,11 @@ def _consume_loop() -> None:
         "session.timeout.ms": 30000,
     }
 
-    consumer = Consumer(conf)
     try:
+        consumer = Consumer(conf)
         consumer.subscribe([KAFKA_ENRICHED_TOPIC, KAFKA_ALERTS_TOPIC])
     except Exception as exc:
-        logger.exception("Failed to subscribe to topics: %s", exc)
+        logger.error("Failed to start Kafka consumer (check KAFKA_* credentials): %s", exc)
         return
 
     while not _stop_event.is_set():
@@ -154,7 +154,7 @@ def _consume_loop() -> None:
             if topic == KAFKA_ENRICHED_TOPIC:
                 with state_lock:
                     fleet_state[asset_id] = record
-                _reconcile_active_alerts(asset_id, record)
+                reconcile_active_alerts(asset_id, record)
                 ws_manager.broadcast_sync({
                     "type": "telemetry",
                     "asset_id": asset_id,
