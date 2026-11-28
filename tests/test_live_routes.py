@@ -225,6 +225,7 @@ class TestJourneyInDetail:
         assert journey["feasible"] is True
         assert journey["legs"][0]["kind"] == "drive"
         assert journey["direct"]["feasible"] is True
+        assert journey["states_explored"] > 0
 
     def test_planned_charge_branch_drawn_when_trip_infeasible(self):
         # A 10% pack cannot finish a ~30 km trip: the optimal plan inserts a

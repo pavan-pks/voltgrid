@@ -426,6 +426,11 @@ export const App: React.FC = () => {
                     fetchVehicleDetail(selectedAssetId, hubId);
                   }
                 }}
+                onRescanJourney={async () => {
+                  if (selectedAssetId) {
+                    await fetchVehicleDetail(selectedAssetId, previewHubRef.current ?? undefined);
+                  }
+                }}
                 isRerouting={isRerouting}
               />
             </div>

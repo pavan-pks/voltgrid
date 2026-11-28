@@ -36,6 +36,7 @@ class TestDirectPlans:
         assert plan.feasible
         assert plan.charge_stops == 0
         assert plan.via_label == "Direct"
+        assert plan.states_explored > 0
         assert len(plan.legs) == 1
         assert plan.legs[0].kind == "drive"
         assert plan.legs[0].to_name == "Delivery dock"

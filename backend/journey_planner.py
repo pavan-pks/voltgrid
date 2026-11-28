@@ -94,6 +94,8 @@ class JourneyPlan:
     direct_min: Optional[float]
     direct_shortfall_km: float
     via_label: str  # human summary of the charging sequence
+    states_explored: int = 0  # (location, battery) states settled by the search
+    state_space: int = 0  # total (location, battery) states the search could reach
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -102,6 +104,8 @@ class JourneyPlan:
             "total_min": round(self.total_min, 1),
             "total_km": round(self.total_km, 2),
             "charge_stops": self.charge_stops,
+            "states_explored": self.states_explored,
+            "state_space": self.state_space,
             "via_label": self.via_label,
             "direct": {
                 "feasible": self.direct_feasible,
@@ -189,11 +193,14 @@ def plan_journey(
     best: dict[Tuple[int, int], float] = {start_state: 0.0}
     pred: dict[Tuple[int, int], Optional[Tuple[int, int]]] = {start_state: None}
     goal_state: Optional[Tuple[int, int]] = None
+    states_explored = 0
+    state_space = n * (round(100.0 / SOC_STEP_PCT) + 1)
 
     while pq:
         cost, i, b, _ = heapq.heappop(pq)
         if best.get((i, b), math.inf) < cost - 1e-9:
             continue
+        states_explored += 1
         if i == 1:  # arrived at the dock
             goal_state = (i, b)
             break
@@ -249,6 +256,8 @@ def plan_journey(
             direct_min=direct_min,
             direct_shortfall_km=direct_shortfall_km,
             via_label="No feasible route",
+            states_explored=states_explored,
+            state_space=state_space,
         )
 
     chain: List[Tuple[int, int]] = []
@@ -312,4 +321,6 @@ def plan_journey(
         direct_min=direct_min,
         direct_shortfall_km=direct_shortfall_km,
         via_label=via_label,
+        states_explored=states_explored,
+        state_space=state_space,
     )

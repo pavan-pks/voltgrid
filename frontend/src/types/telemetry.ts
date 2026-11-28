@@ -118,6 +118,8 @@ export interface JourneyPlan {
   total_min: number;
   total_km: number;
   charge_stops: number;
+  states_explored: number;
+  state_space: number;
   via_label: string;
   direct: {
     feasible: boolean;

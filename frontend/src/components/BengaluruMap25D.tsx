@@ -327,6 +327,35 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
     branchFlowRef.current = requestAnimationFrame(tick);
   };
 
+  // "⚡ Charge stop · auto-routed" badge pinned to the hub at the branch end.
+  const journeyBadgeRef = useRef<maplibregl.Marker | null>(null);
+
+  const removeJourneyBadge = () => {
+    journeyBadgeRef.current?.remove();
+    journeyBadgeRef.current = null;
+  };
+
+  const updateJourneyBadge = (detourCoords: [number, number][]) => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (detourCoords.length < 2) {
+      removeJourneyBadge();
+      return;
+    }
+    // Both the planned branch and the driven detour end at the charge hub.
+    const at = detourCoords[detourCoords.length - 1];
+    if (!journeyBadgeRef.current) {
+      const el = document.createElement('div');
+      el.className = 'vg-journey-badge';
+      el.innerHTML = '<span>&#9889; Charge stop &middot; auto-routed</span>';
+      journeyBadgeRef.current = new maplibregl.Marker({ element: el, anchor: 'bottom' })
+        .setLngLat([at[1], at[0]])
+        .addTo(map);
+    } else {
+      journeyBadgeRef.current.setLngLat([at[1], at[0]]);
+    }
+  };
+
   const [viewMode, setViewMode] = useState<ViewMode>('3d');
   const viewModeRef = useRef<ViewMode>('3d');
 
@@ -657,6 +686,8 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
       if (overlayRenderer) overlayRenderer.dispose();
       if (detourAnimFrameRef.current) cancelAnimationFrame(detourAnimFrameRef.current);
       if (branchFlowRef.current) cancelAnimationFrame(branchFlowRef.current);
+      journeyBadgeRef.current?.remove();
+      journeyBadgeRef.current = null;
       map.remove();
       mapRef.current = null;
     };
@@ -934,6 +965,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
       } else {
         stopBranchFlow();
       }
+      removeJourneyBadge();
       if (destDockMarkerRef.current) {
         destDockMarkerRef.current.remove();
         destDockMarkerRef.current = null;
@@ -971,6 +1003,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
 
     const detourCoords = polylines.detour?.coordinates || [];
     const contCoords = polylines.continuation?.coordinates || [];
+    updateJourneyBadge(detourCoords);
     if (detourCoords.length < 2) {
       setLayerData('route-detour', layerFeatures('detour'));
       lastDetourKeyRef.current = '';
@@ -1097,7 +1130,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
           {polylines.detour?.coordinates?.length > 1 && (
             <div className="flex items-center space-x-2">
               <span className="w-4 h-1.5 rounded-full bg-[#D97706]" />
-              <span className="text-ink-2">Detour to Charger</span>
+              <span className="text-ink-2">Charging Branch (animated)</span>
             </div>
           )}
           {polylines.continuation?.coordinates?.length > 1 && (
