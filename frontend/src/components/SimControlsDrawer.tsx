@@ -1,11 +1,13 @@
 import React from 'react';
-import { X, RefreshCw } from 'lucide-react';
+import { X, RefreshCw, Zap } from 'lucide-react';
 
 interface SimControlsDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   onResetDemo: () => void;
   isResetting: boolean;
+  autopilotEnabled: boolean;
+  onToggleAutopilot: () => void;
   onFocusVehicle: (assetId: string) => void;
 }
 
@@ -34,6 +36,8 @@ export const SimControlsDrawer: React.FC<SimControlsDrawerProps> = ({
   onClose,
   onResetDemo,
   isResetting,
+  autopilotEnabled,
+  onToggleAutopilot,
   onFocusVehicle,
 }) => {
   if (!isOpen) return null;
@@ -62,6 +66,33 @@ export const SimControlsDrawer: React.FC<SimControlsDrawerProps> = ({
         </div>
 
         <div className="flex-1 overflow-y-auto">
+          {/* Autopilot */}
+          <div className="px-4 py-4 border-b border-line">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-[12px] font-semibold text-ink flex items-center space-x-1.5">
+                  <Zap className="w-3.5 h-3.5" />
+                  <span>Autopilot</span>
+                </div>
+                <p className="text-[11px] text-ink-2 leading-relaxed mt-1">
+                  Dispatches every van automatically: routes to the best charging hub on low
+                  battery or thermal stress, then resumes the mission. After each delivery the
+                  van picks up its next drop from the delivery spot itself.
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={onToggleAutopilot}
+              className={`w-full h-8 mt-3 rounded font-medium text-[12px] flex items-center justify-center space-x-1.5 transition-colors ${
+                autopilotEnabled
+                  ? 'bg-ok text-canvas hover:opacity-90'
+                  : 'bg-surface-2 text-ink-2 hover:bg-line'
+              }`}
+            >
+              <span>{autopilotEnabled ? 'Autopilot ON — click to disable' : 'Autopilot OFF — click to enable'}</span>
+            </button>
+          </div>
+
           {/* Reset */}
           <div className="px-4 py-4 border-b border-line">
             <div className="text-[12px] font-semibold text-ink">Reset simulation</div>

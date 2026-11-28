@@ -1,5 +1,5 @@
 import React from 'react';
-import { RefreshCw, SlidersHorizontal } from 'lucide-react';
+import { RefreshCw, SlidersHorizontal, Users, Zap } from 'lucide-react';
 import { EVTelemetry, AlertEvent } from '../types/telemetry';
 import { AppView } from './DocumentationView';
 import { ThemeToggle } from './ThemeToggle';
@@ -9,6 +9,8 @@ interface TopBarProps {
   fleet: Record<string, EVTelemetry>;
   alerts: AlertEvent[];
   wsConnected: boolean;
+  autopilotEnabled: boolean;
+  onToggleAutopilot: () => void;
   onOpenSimControls: () => void;
   onResetDemo: () => void;
   isResetting: boolean;
@@ -31,6 +33,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   fleet,
   alerts,
   wsConnected,
+  autopilotEnabled,
+  onToggleAutopilot,
   onOpenSimControls,
   onResetDemo,
   isResetting,
@@ -45,21 +49,21 @@ export const TopBar: React.FC<TopBarProps> = ({
   const watchCount = alerts.filter((a) => a.severity === 'WATCH').length;
 
   return (
-    <header className="h-12 bg-surface border-b border-line px-4 flex items-center justify-between select-none shrink-0 z-30">
+    <header className="h-12 bg-surface border-b border-line px-2.5 sm:px-4 flex items-center justify-between select-none shrink-0 z-30">
       {/* Brand + section navigation */}
-      <div className="flex items-center h-full space-x-5">
+      <div className="flex items-center h-full space-x-2.5 sm:space-x-5 min-w-0">
         <button
           type="button"
           onClick={() => onChangeView('console')}
-          className="flex items-center space-x-2 text-left"
+          className="flex items-center space-x-2 text-left shrink-0"
         >
           <div className="w-6 h-6 rounded bg-ink text-canvas flex items-center justify-center font-bold text-[12px] tracking-tight">
             V
           </div>
-          <span className="font-bold text-[15px] tracking-[-0.03em] text-ink">VoltGrid</span>
+          <span className="hidden sm:inline font-bold text-[15px] tracking-[-0.03em] text-ink">VoltGrid</span>
         </button>
 
-        <nav aria-label="Sections" className="flex items-center h-full space-x-4">
+        <nav aria-label="Sections" className="flex items-center h-full space-x-2.5 sm:space-x-4 min-w-0 overflow-x-auto">
           {NAV_ITEMS.map((item) => {
             const isActive = activeView === item.id;
             return (
@@ -68,7 +72,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 type="button"
                 onClick={() => onChangeView(item.id)}
                 aria-current={isActive ? 'page' : undefined}
-                className={`h-full text-[11px] font-semibold uppercase tracking-[0.08em] border-b-2 -mb-px transition-colors ${
+                className={`h-full text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.08em] border-b-2 -mb-px transition-colors whitespace-nowrap ${
                   isActive
                     ? 'text-ink border-accent'
                     : 'text-ink-3 border-transparent hover:text-ink'
@@ -102,18 +106,32 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       {/* Actions */}
-      <div className="flex items-center space-x-2">
+      <div className="flex items-center space-x-1.5 sm:space-x-2">
+        <button
+          onClick={onToggleAutopilot}
+          title={autopilotEnabled ? 'Autopilot on: vans dispatched automatically' : 'Autopilot off'}
+          className={`h-8 px-2 sm:px-2.5 rounded border text-[11px] font-semibold flex items-center space-x-1 transition-colors ${
+            autopilotEnabled
+              ? 'bg-ok text-canvas border-ok'
+              : 'bg-surface text-ink-3 border-line hover:bg-surface-2 hover:text-ink'
+          }`}
+        >
+          <Zap className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">Auto</span>
+        </button>
+
         {activeView === 'console' && (
           <button
             onClick={onToggleRoster}
             title="Toggle fleet roster"
-            className={`h-8 px-3 rounded border text-[12px] font-medium transition-colors ${
+            className={`h-8 px-2 sm:px-3 rounded border text-[12px] font-medium transition-colors flex items-center space-x-1.5 ${
               showRoster
                 ? 'bg-ink text-canvas border-ink'
                 : 'bg-surface text-ink-2 border-line hover:bg-surface-2 hover:text-ink'
             }`}
           >
-            Roster
+            <Users className="w-3.5 h-3.5 lg:hidden" />
+            <span className="hidden lg:inline">Roster</span>
           </button>
         )}
 

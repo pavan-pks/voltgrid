@@ -49,3 +49,27 @@ export function toMaplibreLine(coordinates: readonly (readonly [number, number])
   }
   return out;
 }
+
+/** Great-circle distance in km between two [lat, lon] pairs. */
+export function haversineKm(a: LatLng, b: LatLng): number {
+  const rKm = 6371;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(b[0] - a[0]);
+  const dLon = toRad(b[1] - a[1]);
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(a[0])) * Math.cos(toRad(b[0])) * Math.sin(dLon / 2) ** 2;
+  return 2 * rKm * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/** Total length in km of a backend [lat, lon] polyline. */
+export function pathLengthKm(coordinates: readonly (readonly [number, number])[] | null | undefined): number {
+  if (!coordinates || coordinates.length < 2) return 0;
+  let total = 0;
+  for (let i = 0; i < coordinates.length - 1; i++) {
+    const a = sanitizeLatLng(coordinates[i][0], coordinates[i][1]);
+    const b = sanitizeLatLng(coordinates[i + 1][0], coordinates[i + 1][1]);
+    if (a && b) total += haversineKm(a, b);
+  }
+  return total;
+}

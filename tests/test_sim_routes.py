@@ -7,6 +7,7 @@ import pytest
 from condense_pipeline.transform_enrichment import normalize_ev_payload
 from simulator.ev_telemetry_sim import VehicleSimState, _stable_asset_phase
 from simulator.routes_blr import (
+    DELIVERY_DESTINATIONS,
     VEHICLE_PROFILES,
     compute_bearing_deg,
     compute_segment_lengths_km,
@@ -123,6 +124,54 @@ class TestVehicleSimState:
         state._advance_route(total * 0.5)
         progressed = state.segment_idx > 0 or state.segment_progress_km > 0
         assert progressed
+
+    def test_route_end_stops_at_delivery_instead_of_wrapping(self):
+        state = VehicleSimState(profile=VEHICLE_PROFILES["EV_045"])
+        first = (state.current_lat, state.current_lon)
+        state._advance_route(1e9)
+        assert state.mission_complete is True
+        assert state.segment_idx == len(state.segment_lengths) - 1
+        last = state.current_waypoints[-1]
+        lat, lon, _, _ = interpolate_along_route(
+            state.current_waypoints,
+            state.segment_lengths,
+            state.segment_idx,
+            state.segment_progress_km,
+        )
+        assert (lat, lon) == last
+        assert (lat, lon) != first
+
+    def test_next_mission_starts_from_delivery_spot(self):
+        state = VehicleSimState(profile=VEHICLE_PROFILES["EV_041"])
+        state._advance_route(1e9)
+        spot = interpolate_along_route(
+            state.current_waypoints,
+            state.segment_lengths,
+            state.segment_idx,
+            state.segment_progress_km,
+        )[:2]
+        # Mirror the production tick: position is refreshed at the delivery end
+        state.current_lat, state.current_lon = spot
+        dests = {wp for _, wp in DELIVERY_DESTINATIONS}
+
+        state.step(1.0)  # chains the next mission from the delivery spot
+
+        assert state.mission_count == 1
+        assert state.mission_complete is False
+        assert state.mode == "DRIVING"
+        assert state.extra_remaining_km == 0.0
+        assert state.current_waypoints[0] == spot
+        assert state.current_dest in dests
+
+    def test_reset_to_profile_restores_mission_fields(self):
+        state = VehicleSimState(profile=VEHICLE_PROFILES["EV_041"])
+        state._advance_route(1e9)
+        state.step(1.0)
+        state.reset_to_profile()
+        assert state.mission_count == 0
+        assert state.mission_complete is False
+        assert state.current_dest == state.profile.waypoints[-1]
+        assert state.extra_remaining_km == state.profile.extra_remaining_km
 
 
 def test_stable_asset_phase_is_deterministic():

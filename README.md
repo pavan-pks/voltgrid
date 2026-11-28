@@ -46,8 +46,17 @@ simulator state machines and enrichment pipeline:
 
 ```bash
 cd frontend && npm run build   # once
+pip install websockets         # enables the live telemetry WebSocket
 python scripts/demo_server.py  # console at http://localhost:8000
 ```
+
+The demo runs at 18x real-time pacing so a full drive → charge → deliver cycle
+is visible within a minute or two. **Autopilot** is on by default (toggle via the
+`Auto` button or `POST /api/autopilot`): it watches every van's charge and
+temperature and dispatches charging reroutes automatically, and after each
+delivery the van starts its next mission from the delivery spot itself — it never
+respawns at the corridor start. Operator reroute/reset buttons act directly on
+the in-process simulators.
 
 The Condense stream-processing logic lives in `condense_pipeline/` and runs in
 Condense Cloud against the same topics. Smoke-run the transforms locally with:
@@ -93,6 +102,6 @@ CI runs both suites on every push (`.github/workflows/ci.yml`).
 Dispatch endpoints return `503` when the Kafka publish fails, so the console never reports a dispatch that did not happen.
 
 ## Asset Attribution & Licensing
-- **3D EV Delivery Van Model (`frontend/public/models/ev_van.glb`)**: Premade `CesiumMilkTruck.glb` sample model from the [Khronos Group glTF-Sample-Models](https://github.com/KhronosGroup/glTF-Sample-Models/tree/master/2.0/CesiumMilkTruck) repository, licensed under CC-BY-4.0 / Apache-2.0.
+- **3D models**: the delivery van, charging-hub, and delivery-dock models rendered over the map are procedural Three.js geometry (no third-party assets).
 - **Street Routing**: Turn-by-turn road geometries via the [OSRM](https://project-osrm.org/) open-source routing engine and OpenStreetMap contributors.
 - **Map Tiles**: Carto Voyager GL basemap style.
