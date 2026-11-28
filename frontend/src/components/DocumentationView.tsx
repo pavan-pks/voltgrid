@@ -65,7 +65,7 @@ const ROUTE_SCENARIOS: Record<
     label: 'Charger reroute & resume',
     state: 'To charger',
     summary:
-      'After operator approval, a command is published and the van drives to the hub, charges to 80% SoC, and resumes to its delivery dock from the hub.',
+      'After operator approval, a command is published and the van drives to the hub, charges to its health-aware target (capped at 80% SoC), and resumes to its delivery dock from the hub.',
     segments: [
       {
         color: '#D97706',
@@ -75,7 +75,7 @@ const ROUTE_SCENARIOS: Record<
       {
         color: '#16A34A',
         name: 'Resumed delivery path',
-        meaning: 'Continuation executed automatically once SoC reaches 80%.',
+        meaning: 'Continuation executed automatically once the charge target is reached.',
       },
     ],
   },
@@ -152,17 +152,55 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
           <section className="space-y-10">
             <div className="space-y-4">
               <Eyebrow>About</Eyebrow>
-              <H1>Commercial EV fleets need live range certainty before a van gets stranded in traffic.</H1>
+              <H1>Two domains in one live console: EV battery intelligence and fleet management.</H1>
               <Lede>
-                VoltGrid is a real-time EV fleet telemetry and charging-dispatch console for Bengaluru
-                logistics corridors. It monitors five Tata Nexon EV delivery vans (
-                <span className="font-mono text-ink">EV_041</span>–
-                <span className="font-mono text-ink">EV_045</span>), computes live battery and thermal
-                physics through Condense and Apache Kafka, and routes at-risk vehicles to scored
-                fast-charging hubs — either automatically via Autopilot or with one operator click.
-                Each van works a chain of deliveries: after a drop it starts its next route from the
-                delivery spot itself.
+                VoltGrid combines two domains that usually ship as separate products.{' '}
+                <strong className="text-ink">Fleet management &amp; tracking</strong> knows where every
+                van is and what it is doing — live positions, street routes, delivery chains,
+                dispatch. <strong className="text-ink">EV battery &amp; charging intelligence</strong>{' '}
+                knows whether each van will make it — pack physics, thermal forecasting, health-aware
+                charging. The console closes the loop end to end: detect the problem, plan the
+                response, dispatch the fix, and resume the delivery before anything is missed.
               </Lede>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 border-t border-line">
+              {[
+                {
+                  domain: 'Domain 1',
+                  title: 'Fleet management & tracking',
+                  text: (
+                    <>
+                      Five Tata Nexon EV vans (<span className="font-mono text-ink">EV_041</span>–
+                      <span className="font-mono text-ink">EV_045</span>) tracked at 1 Hz on real
+                      Bengaluru corridors. Street-level routing (OSRM), whole-journey planning
+                      (Dijkstra over delivery docks and charging hubs), chained deliveries from drop
+                      to drop, Autopilot or one-click operator dispatch, and a full alert lifecycle.
+                    </>
+                  ),
+                },
+                {
+                  domain: 'Domain 2',
+                  title: 'EV battery & charging intelligence',
+                  text: (
+                    <>
+                      Per-second battery physics: SoC, SoH-adjusted usable energy, rolling{' '}
+                      <span className="font-mono text-ink">Wh/km</span>, thermal trend and{' '}
+                      <span className="font-mono text-ink">THERMAL_WATCH</span> forecasting, range
+                      projection with dynamic reserves. Charging is health-aware — just enough energy
+                      for the next leg, never past the 80% taper, zero power into a pack over 42°C.
+                    </>
+                  ),
+                },
+              ].map((pillar) => (
+                <div key={pillar.domain} className="py-5 sm:pr-8 border-b sm:border-b-0 border-line">
+                  <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-ink-3">
+                    {pillar.domain}
+                  </div>
+                  <div className="text-[15px] font-semibold text-ink mt-1">{pillar.title}</div>
+                  <p className="text-[12px] leading-relaxed text-ink-2 mt-1.5">{pillar.text}</p>
+                </div>
+              ))}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 border-t border-line">
@@ -170,7 +208,7 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                 {
                   stat: '40.5 kWh',
                   label: 'Tata Nexon EV pack',
-                  text: 'Usable energy and effective range adjust live with rolling Wh/km consumption and pack temperature.',
+                  text: 'Usable energy and effective range adjust live with rolling Wh/km consumption, battery aging (SoH), and pack temperature.',
                 },
                 {
                   stat: '1 Hz',
@@ -180,7 +218,7 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                 {
                   stat: '4 hubs',
                   label: 'Street-level dispatch',
-                  text: 'Hubs are ranked by street detour, charge time, and queue — Autopilot picks the winner, or the operator approves. Vans charge to 80% and resume on real streets.',
+                  text: 'Hubs are ranked by street detour, charge time, and queue — Autopilot picks the winner, or the operator approves. Vans charge to a health-aware target (capped at 80%) and resume on real streets.',
                 },
               ].map((fact) => (
                 <div key={fact.label} className="py-5 sm:pr-6 border-b sm:border-b-0 border-line">
@@ -200,8 +238,8 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
               <Lede>
                 In Bengaluru stop-and-go traffic, a battery running low on charge or overheating past
                 45°C needs intervention kilometers before failure. VoltGrid pairs stream-computed
-                range physics with street-level charger routing so operators act before a delivery is
-                missed.
+                battery physics with fleet-level dispatch so operators act before a delivery is
+                missed — or lets Autopilot act for them.
               </Lede>
               <div className="flex flex-wrap gap-2 pt-1">
                 <button
@@ -223,6 +261,14 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                   Inspect EV_042 thermal surge
                 </button>
                 <GhostButton onClick={() => onNavigate('method')}>Read the method</GhostButton>
+                <a
+                  href="https://github.com/pavan-pks/voltgrid"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="h-9 px-4 rounded border border-line bg-surface text-ink text-[12px] font-medium hover:bg-surface-2 transition-colors inline-flex items-center"
+                >
+                  Source on GitHub
+                </a>
               </div>
             </div>
           </section>
@@ -236,7 +282,9 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
               <H1>Stream first, score every hub, then route on real streets.</H1>
               <Lede>
                 Raw GPS pings cannot tell you whether a van will reach Whitefield or Electronic City.
-                Each stage narrows uncertainty so the operator only sees actionable options.
+                Each stage narrows uncertainty so the operator only sees actionable options. The model
+                combines fleet management (tracking, routing, dispatch) with battery intelligence
+                (physics, detection, health-aware charging) — every parameter used is listed below.
               </Lede>
             </div>
 
@@ -247,8 +295,9 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                   title: 'Stream',
                   body: (
                     <>
-                      1 Hz telemetry publishes SoC, pack voltage, current, cell temperatures, and
-                      guarded Bengaluru coordinates (<span className="font-mono">12.80–13.20°N</span>,{' '}
+                      1 Hz telemetry publishes SoC, SoH, pack voltage, current, cell temperatures,
+                      coolant, speed, and guarded Bengaluru coordinates (
+                      <span className="font-mono">12.80–13.20°N</span>,{' '}
                       <span className="font-mono">77.45–77.80°E</span>) to{' '}
                       <span className="font-mono">loner_ev_telemetry</span>.
                     </>
@@ -256,21 +305,23 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                 },
                 {
                   step: '2',
-                  title: 'Enrich',
+                  title: 'Enrich & detect',
                   body: (
                     <>
-                      Condense computes instantaneous <span className="font-mono">power_kw</span>,{' '}
+                      Condense computes <span className="font-mono">power_kw</span>,{' '}
                       <span className="font-mono">coolant_delta_c</span>, rolling{' '}
-                      <span className="font-mono">wh_per_km</span>, and{' '}
-                      <span className="font-mono">effective_range_km</span>, flagging{' '}
-                      <span className="font-mono">RANGE_DEFICIT</span> or{' '}
-                      <span className="font-mono">THERMAL_SURGE</span>.
+                      <span className="font-mono">wh_per_km</span>,{' '}
+                      <span className="font-mono">effective_range_km</span>, projected arrival SoC,
+                      dynamic reserve, and a temperature trend with{' '}
+                      <span className="font-mono">THERMAL_WATCH</span> forecast ETA — then classifies
+                      the fleet state and raises <span className="font-mono">RANGE_DEFICIT</span> /{' '}
+                      <span className="font-mono">THERMAL_SURGE</span> alerts.
                     </>
                   ),
                 },
                 {
                   step: '3',
-                  title: 'Score',
+                  title: 'Score hubs',
                   body: (
                     <>
                       Every hub is scored by the decision model{' '}
@@ -282,14 +333,38 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                 },
                 {
                   step: '4',
+                  title: 'Plan the journey',
+                  body: (
+                    <>
+                      A Dijkstra search over delivery docks and charging hubs finds the fastest
+                      door-to-door path — <span className="font-mono">drive + charge + queue</span>{' '}
+                      minutes — with every drive leg reachable on the pack. SoC is tracked as 2%
+                      buckets, and charge stops offer just-enough targets capped at 80%.
+                    </>
+                  ),
+                },
+                {
+                  step: '5',
                   title: 'Dispatch',
                   body: (
                     <>
                       Autopilot issues the reroute automatically when charge or temperature demands
                       it — or the operator approves it. The command goes to{' '}
-                      <span className="font-mono">loner_ev_commands</span>, the van drives to the
-                      hub, charges to a health-aware target (capped at 80%), then resumes to its
-                      delivery dock.
+                      <span className="font-mono">loner_ev_commands</span> and the charging branch
+                      animates on the map: amber detour to the hub, green continuation to the dock.
+                    </>
+                  ),
+                },
+                {
+                  step: '6',
+                  title: 'Charge & resume',
+                  body: (
+                    <>
+                      At the hub, a pack over <span className="font-mono">42°C</span> is
+                      pre-conditioned at zero power before current flows (thermal gate). The van
+                      charges to a health-aware target — just enough for the remaining mission plus
+                      reserve, never past the 80% taper — then resumes to its delivery dock and
+                      chains the next job.
                     </>
                   ),
                 },
@@ -305,6 +380,89 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                 </li>
               ))}
             </ol>
+
+            {/* Parameters: every constant and threshold the system uses */}
+            <div className="border-t border-line pt-8 space-y-6">
+              <div>
+                <SectionLabel>Parameters we consider</SectionLabel>
+                <h2 className="text-[17px] font-semibold text-ink">
+                  Every threshold and constant behind the decisions
+                </h2>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-6">
+                {[
+                  {
+                    group: 'Battery & thermal state',
+                    rows: [
+                      ['SoC (%)', 'Remaining charge — drives range, reserves, and charge targets.'],
+                      ['SoH (%)', 'Battery aging — scales usable energy (95% SoH = 95% of the 40.5 kWh pack).'],
+                      ['Pack temp avg / max', 'WATCH at 40 / 42°C, CRITICAL at 45 / 48°C.'],
+                      ['Coolant Δ (°C)', 'Outlet − inlet temperature. WATCH ≥ 5.5°C, CRITICAL ≥ 8°C.'],
+                      ['Voltage × current', 'Instantaneous power kW; negative current while charging.'],
+                    ],
+                  },
+                  {
+                    group: 'Energy & range',
+                    rows: [
+                      ['Rolling Wh/km', 'Real consumption over a 20 s window, clamped 60–450.'],
+                      ['Aux power (kW)', 'Cabin HVAC / auxiliary draw tracked from idle periods.'],
+                      ['Usable energy', 'Pack kWh × SoH × SoC — what the battery can deliver right now.'],
+                      ['Effective range', 'Usable kWh × 1000 ÷ rolling Wh/km, in km.'],
+                      ['Reachable ratio', 'Range ÷ remaining route. WATCH < 1.0, CRITICAL < 0.85.'],
+                      ['Projected arrival SoC', 'Current SoC − (traction Wh/km × distance + aux × ETA).'],
+                      ['Dynamic reserve', '15% base; +2 at ≥185 Wh/km or ≥42°C, +1 at ≤88% SoH; capped 20%.'],
+                      ['Escape margin', '8% SoC kept after the delivery to reach the nearest hub.'],
+                    ],
+                  },
+                  {
+                    group: 'Detection & forecasting',
+                    rows: [
+                      ['Fleet states', 'HEALTHY · WATCH · CRITICAL_THERMAL · CRITICAL_RANGE · REROUTING · CHARGING.'],
+                      ['THERMAL_WATCH', 'Temp max ≥ 42°C, or avg ≥ 40°C, or coolant Δ ≥ 5.5°C.'],
+                      ['THERMAL_CRIT', 'Temp max ≥ 48°C, or avg ≥ 45°C, or coolant Δ ≥ 8°C.'],
+                      ['RANGE_WATCH', 'Reachable ratio < 1.0, or SoC ≤ 22% with route beyond range.'],
+                      ['RANGE_CRIT', 'Reachable ratio < 0.85, or SoC ≤ 15% with route beyond range.'],
+                      ['Thermal forecast', 'Temp trend (°C/min over 2 min) → minutes to 42°C if it holds.'],
+                    ],
+                  },
+                  {
+                    group: 'Charging & hubs',
+                    rows: [
+                      ['Charge target', 'Energy for the remaining leg + reserve + escape; ≥ +8% over arrival, 2% buckets.'],
+                      ['Taper cap', 'Never fast-charge past 80% — the CV region is slow and degrades the pack.'],
+                      ['Charge efficiency', '0.85 of hub power reaches the pack.'],
+                      ['Thermal gate', 'Pack over 42°C charges at 0 kW while pre-conditioning cools it.'],
+                      ['Hub score J', 'Travel overhead + charge time + queue delay (minutes); +1000 if unreachable.'],
+                      ['Queue delay', '(4 − free ports) × 3.5 min at each hub.'],
+                      ['Hub power', '50–180 kW DC fast chargers; charge time = kWh needed ÷ power.'],
+                    ],
+                  },
+                  {
+                    group: 'Routing & search',
+                    rows: [
+                      ['Street factor', 'Great-circle distance × 1.25 approximates street distance.'],
+                      ['Urban speed', '36 km/h average for all travel-time estimates.'],
+                      ['Journey search', 'Dijkstra over (stop, SoC bucket) — SoC quantised to 2%, legs arrive ≥ 1%.'],
+                      ['Energy basis', '40.5 kWh pack, 145 Wh/km nominal consumption.'],
+                    ],
+                  },
+                ].map((paramGroup) => (
+                  <div key={paramGroup.group} className="space-y-1.5">
+                    <div className="font-semibold text-[13px] text-ink">{paramGroup.group}</div>
+                    <dl className="border-t border-line">
+                      {paramGroup.rows.map(([term, meaning]) => (
+                        <div key={term} className="py-1.5 border-b border-line flex items-baseline space-x-3">
+                          <dt className="font-mono text-[11px] text-ink font-medium w-[38%] shrink-0">
+                            {term}
+                          </dt>
+                          <dd className="text-[11px] text-ink-2 leading-relaxed">{meaning}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+                ))}
+              </div>
+            </div>
 
             {/* Decision model: states, hub score, autopilot rules, journey */}
             <div className="border-t border-line pt-8 space-y-6">
@@ -583,8 +741,9 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                         <div className="font-semibold text-ink mb-1">Simulated</div>
                         <p>
                           Tata Nexon EV battery discharge at 12× demo pacing, thermal stress on
-                          EV_042, low-SoC start on EV_044, DC fast-charging to 80%, and chained
-                          delivery missions across the city.
+                          EV_042, low-SoC start on EV_044, DC fast-charging to health-aware targets
+                          (capped at 80%, thermal-gated), and chained delivery missions across the
+                          city.
                         </p>
                       </div>
                       <div>
@@ -614,11 +773,76 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
               ))}
             </ol>
 
+            {/* Key concepts & terminology, grouped by the two domains */}
+            <div className="space-y-6 pt-2">
+              <div>
+                <SectionLabel>Key concepts &amp; terminology</SectionLabel>
+                <h2 className="text-[17px] font-semibold text-ink">
+                  The vocabulary, grouped by domain
+                </h2>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-6">
+                {[
+                  {
+                    domain: 'Fleet management & tracking',
+                    terms: [
+                      ['Fleet roster', 'All five vans with live status; click one to focus it on the map.'],
+                      ['Live route', 'The actual street path a van is driving right now — not a fixed corridor.'],
+                      ['Delivery dock', 'The drop point of the current mission; vans chain to a new dock after each drop.'],
+                      ['Charging branch', 'Amber detour to the hub plus green continuation to the dock, shown while a charge stop is active.'],
+                      ['Journey plan', 'The Dijkstra result: ordered drive/charge legs with SoC flow and timing.'],
+                      ['Autopilot', 'Rule engine that dispatches vans automatically — thermal emergencies, range deficits, pre-job checks.'],
+                      ['Dispatch command', 'A message on loner_ev_commands telling a van to reroute to a hub.'],
+                      ['Alert lifecycle', 'RANGE_DEFICIT / THERMAL_SURGE raised in-stream, cleared automatically when metrics recover.'],
+                    ],
+                  },
+                  {
+                    domain: 'EV battery & charging intelligence',
+                    terms: [
+                      ['SoC / SoH', 'State of charge (% remaining); state of health (aging that shrinks usable capacity).'],
+                      ['Usable energy', 'Pack kWh × SoH × SoC — what the battery can deliver right now.'],
+                      ['Effective range', 'Usable energy converted to km at the rolling consumption rate.'],
+                      ['Rolling Wh/km', 'Real consumption measured over the last 20 seconds of driving.'],
+                      ['Reachable ratio', 'Effective range ÷ remaining route distance.'],
+                      ['Projected arrival SoC', 'Where the pack lands at the dock if the van keeps driving.'],
+                      ['Dynamic reserve', 'Safety floor (15–20%) that widens under load, heat, or aging.'],
+                      ['Thermal forecast', 'Minutes until the pack reaches the 42°C WATCH threshold at the current warming trend.'],
+                      ['Charge target', 'The SoC a charge stop aims for: enough for the next leg plus margins, capped at 80%.'],
+                      ['Thermal gate', 'Zero-power pre-conditioning while a hot pack (>42°C) is cooled before charging.'],
+                      ['Hub score J', 'Net mission delay in minutes (travel + charge + queue) used to rank charging hubs.'],
+                    ],
+                  },
+                ].map((column) => (
+                  <div key={column.domain} className="space-y-1.5">
+                    <div className="font-semibold text-[13px] text-ink">{column.domain}</div>
+                    <dl className="border-t border-line">
+                      {column.terms.map(([term, meaning]) => (
+                        <div key={term} className="py-1.5 border-b border-line">
+                          <dt className="font-mono text-[11px] text-ink font-medium">{term}</dt>
+                          <dd className="text-[11px] text-ink-2 leading-relaxed mt-0.5">{meaning}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+                ))}
+              </div>
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span className="text-[13px] text-ink-2">
                 Ready to inspect live vehicles on the Bengaluru map?
               </span>
-              <ConsoleButton onClick={() => onNavigate('console')}>Return to console</ConsoleButton>
+              <div className="flex flex-wrap gap-2">
+                <a
+                  href="https://github.com/pavan-pks/voltgrid"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="h-9 px-4 rounded border border-line bg-surface text-ink text-[12px] font-medium hover:bg-surface-2 transition-colors inline-flex items-center"
+                >
+                  github.com/pavan-pks/voltgrid
+                </a>
+                <ConsoleButton onClick={() => onNavigate('console')}>Return to console</ConsoleButton>
+              </div>
             </div>
           </section>
         )}
