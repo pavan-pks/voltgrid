@@ -1,5 +1,5 @@
 import React from 'react';
-import { RefreshCw, SlidersHorizontal, Users, Zap } from 'lucide-react';
+import { Github, RefreshCw, SlidersHorizontal, Users, Zap } from 'lucide-react';
 import { EVTelemetry, AlertEvent } from '../types/telemetry';
 import { AppView } from './DocumentationView';
 import { ThemeToggle } from './ThemeToggle';
@@ -155,6 +155,17 @@ export const TopBar: React.FC<TopBarProps> = ({
         </button>
 
         <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+
+        <a
+          href="https://github.com/pavan-pks/voltgrid"
+          target="_blank"
+          rel="noopener noreferrer"
+          title="View the VoltGrid repository on GitHub"
+          className="h-8 px-2 rounded border border-line bg-surface text-ink-2 hover:text-ink hover:bg-surface-2 text-[12px] font-medium flex items-center space-x-1.5 transition-colors"
+        >
+          <Github className="w-3.5 h-3.5" />
+          <span className="hidden md:inline">GitHub</span>
+        </a>
       </div>
     </header>
   );
