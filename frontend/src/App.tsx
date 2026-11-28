@@ -1,0 +1,315 @@
+import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { TopBar } from './components/TopBar';
+import { FleetRoster } from './components/FleetRoster';
+import { VehicleInspector } from './components/VehicleInspector';
+import { BengaluruMap25D } from './components/BengaluruMap25D';
+import { SimControlsDrawer } from './components/SimControlsDrawer';
+import { DocumentationView, AppView } from './components/DocumentationView';
+import {
+  EVTelemetry,
+  AlertEvent,
+  ChargingHub,
+  VehicleDetailResponse,
+  RoutePolylines,
+} from './types/telemetry';
+
+const getViewFromHash = (): AppView => {
+  const h = window.location.hash.replace('#', '').toLowerCase();
+  if (h === 'about' || h === 'method' || h === 'docs') return h;
+  return 'console';
+};
+
+export const App: React.FC = () => {
+  const [fleet, setFleet] = useState<Record<string, EVTelemetry>>({});
+  const [alerts, setAlerts] = useState<AlertEvent[]>([]);
+  const [hubs, setHubs] = useState<ChargingHub[]>([]);
+  const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
+  const [selectedDetail, setSelectedDetail] = useState<VehicleDetailResponse | null>(null);
+  const [wsConnected, setWsConnected] = useState<boolean>(false);
+  const [simControlsOpen, setSimControlsOpen] = useState<boolean>(false);
+  const [showRoster, setShowRoster] = useState<boolean>(true);
+  const [activeView, setActiveView] = useState<AppView>(getViewFromHash);
+  const [isResetting, setIsResetting] = useState<boolean>(false);
+  const [isRerouting, setIsRerouting] = useState<boolean>(false);
+
+  const handleChangeView = useCallback((view: AppView) => {
+    setActiveView(view);
+    const nextHash = view === 'console' ? '' : `#${view}`;
+    if (window.location.hash !== nextHash) {
+      window.history.pushState(null, '', nextHash || window.location.pathname + window.location.search);
+    }
+  }, []);
+
+  useEffect(() => {
+    const onHashChange = () => setActiveView(getViewFromHash());
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  const wsRef = useRef<WebSocket | null>(null);
+  const reconnectTimeoutRef = useRef<number | null>(null);
+
+  // Fetch initial charging hubs
+  useEffect(() => {
+    fetch('/api/hubs')
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.hubs) setHubs(data.hubs);
+      })
+      .catch((err) => console.error('Failed to fetch hubs:', err));
+
+    fetch('/api/alerts')
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.active_alerts) setAlerts(data.active_alerts);
+      })
+      .catch((err) => console.error('Failed to fetch initial alerts:', err));
+  }, []);
+
+  // Fetch detail for selected vehicle (optionally previewing a specific charging hub)
+  const fetchVehicleDetail = useCallback(async (assetId: string, hubId?: string) => {
+    try {
+      const qs = hubId ? `?hub_id=${encodeURIComponent(hubId)}` : '';
+      const res = await fetch(`/api/fleet/${assetId}${qs}`);
+      if (res.ok) {
+        const data: VehicleDetailResponse = await res.json();
+        setSelectedDetail(data);
+      }
+    } catch (err) {
+      console.error('Failed to fetch vehicle detail:', err);
+    }
+  }, []);
+
+  const handleSelectVehicle = useCallback(
+    (assetId: string | null) => {
+      setSelectedAssetId(assetId);
+      if (assetId) {
+        fetchVehicleDetail(assetId);
+      } else {
+        setSelectedDetail(null);
+      }
+    },
+    [fetchVehicleDetail],
+  );
+
+  // Establish WebSocket connection with auto-reconnect
+  useEffect(() => {
+    const connectWs = () => {
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${protocol}//${window.location.host}/ws/fleet`;
+
+      const ws = new WebSocket(wsUrl);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        setWsConnected(true);
+        console.log('[VoltGrid] Connected to telemetry WebSocket');
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const payload = JSON.parse(event.data);
+          if (payload.type === 'snapshot') {
+            const initialFleet: Record<string, EVTelemetry> = {};
+            (payload.fleet || []).forEach((v: EVTelemetry) => {
+              if (v && v.asset_id) initialFleet[v.asset_id] = v;
+            });
+            setFleet(initialFleet);
+            if (payload.hubs) setHubs(payload.hubs);
+            if (payload.active_alerts) setAlerts(payload.active_alerts);
+          } else if (payload.type === 'telemetry') {
+            const assetId = payload.asset_id;
+            const data: EVTelemetry = payload.data;
+            setFleet((prev) => {
+              const previousState = prev[assetId]?.fleet_state;
+              // If vehicle state transitioned (e.g. into REROUTING or CHARGING), refresh geometry once without glitching
+              if (assetId === selectedAssetId && previousState !== data.fleet_state) {
+                fetchVehicleDetail(assetId);
+              }
+              return {
+                ...prev,
+                [assetId]: data,
+              };
+            });
+          } else if (payload.type === 'alert') {
+            const alertData: AlertEvent = payload.data;
+            setAlerts((prev) => [alertData, ...prev.filter((a) => a.alert_id !== alertData.alert_id)]);
+            // If alert belongs to selected vehicle, refresh detail once
+            if (alertData.asset_id === selectedAssetId) {
+              fetchVehicleDetail(alertData.asset_id);
+            }
+          }
+        } catch (err) {
+          console.error('[VoltGrid] Error processing WebSocket message:', err);
+        }
+      };
+
+      ws.onclose = () => {
+        setWsConnected(false);
+        console.log('[VoltGrid] WebSocket disconnected, reconnecting in 2s...');
+        reconnectTimeoutRef.current = window.setTimeout(connectWs, 2000);
+      };
+
+      ws.onerror = (err) => {
+        console.warn('[VoltGrid] WebSocket error:', err);
+        ws.close();
+      };
+    };
+
+    connectWs();
+
+    // Heartbeat ping
+    const pingInterval = setInterval(() => {
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        wsRef.current.send('ping');
+      }
+    }, 15000);
+
+    return () => {
+      clearInterval(pingInterval);
+      if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
+      if (wsRef.current) wsRef.current.close();
+    };
+  }, [selectedAssetId, fetchVehicleDetail]);
+
+  // Dispatch operator charger reroute
+  const handleApproveReroute = async (assetId: string, targetHubId: string) => {
+    setIsRerouting(true);
+    try {
+      const res = await fetch('/api/reroute', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          asset_id: assetId,
+          target_hub_id: targetHubId,
+          reason: 'Operator approved charging reroute via Console',
+        }),
+      });
+
+      if (!res.ok) {
+        throw new Error(`Reroute request failed: ${res.statusText}`);
+      }
+
+      await fetchVehicleDetail(assetId, targetHubId);
+    } catch (err) {
+      console.error('Failed to dispatch reroute:', err);
+      alert('Failed to dispatch reroute command to Kafka.');
+    } finally {
+      setIsRerouting(false);
+    }
+  };
+
+  // Dispatch simulation reset
+  const handleResetDemo = async () => {
+    setIsResetting(true);
+    try {
+      const res = await fetch('/api/reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      });
+
+      if (!res.ok) {
+        throw new Error(`Reset request failed: ${res.statusText}`);
+      }
+
+      if (selectedAssetId) {
+        await fetchVehicleDetail(selectedAssetId);
+      }
+    } catch (err) {
+      console.error('Failed to dispatch reset command:', err);
+      alert('Failed to dispatch reset command to Kafka.');
+    } finally {
+      setIsResetting(false);
+    }
+  };
+
+  const currentPolylines: RoutePolylines | null = selectedDetail?.polylines || null;
+
+  return (
+    <div className="flex flex-col h-screen w-screen overflow-hidden bg-[#F8FAFC]">
+      {/* Top Bar */}
+      <TopBar
+        fleet={fleet}
+        alerts={alerts}
+        wsConnected={wsConnected}
+        onOpenSimControls={() => setSimControlsOpen(true)}
+        onResetDemo={handleResetDemo}
+        isResetting={isResetting}
+        showRoster={showRoster}
+        onToggleRoster={() => setShowRoster((prev) => !prev)}
+        activeView={activeView}
+        onChangeView={handleChangeView}
+      />
+
+      {/* Main Operational Stage or In-App Documentation */}
+      {activeView !== 'console' ? (
+        <DocumentationView
+          section={activeView}
+          onNavigate={handleChangeView}
+          onFocusVehicle={(assetId) => {
+            handleChangeView('console');
+            handleSelectVehicle(assetId);
+          }}
+        />
+      ) : (
+        <div className="flex-1 flex overflow-hidden relative">
+          {/* Left Fleet Roster (Collapsible & Responsive) */}
+          {showRoster && (
+            <div className="z-20 h-full flex shrink-0">
+              <FleetRoster
+                fleet={fleet}
+                selectedAssetId={selectedAssetId}
+                onSelectVehicle={handleSelectVehicle}
+              />
+            </div>
+          )}
+
+          {/* Center 2.5D Bengaluru Map */}
+          <BengaluruMap25D
+            fleet={fleet}
+            hubs={hubs}
+            selectedAssetId={selectedAssetId}
+            polylines={currentPolylines}
+            onSelectVehicle={handleSelectVehicle}
+          />
+
+          {/* Right Vehicle Inspector (Responsive overlay drawer on small screens) */}
+          {selectedAssetId && (
+            <div className="z-30 h-full flex shrink-0 max-w-[360px] w-full absolute right-0 top-0 sm:relative">
+              <VehicleInspector
+                assetId={selectedAssetId}
+                detail={selectedDetail}
+                telemetry={fleet[selectedAssetId]}
+                onClose={() => {
+                  setSelectedAssetId(null);
+                  setSelectedDetail(null);
+                }}
+                onApproveReroute={handleApproveReroute}
+                onPreviewHub={(hubId) => {
+                  if (selectedAssetId) {
+                    fetchVehicleDetail(selectedAssetId, hubId);
+                  }
+                }}
+                isRerouting={isRerouting}
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Simulation Controls Slide-over */}
+      <SimControlsDrawer
+        isOpen={simControlsOpen}
+        onClose={() => setSimControlsOpen(false)}
+        onResetDemo={handleResetDemo}
+        isResetting={isResetting}
+        onFocusVehicle={(assetId) => {
+          handleChangeView('console');
+          handleSelectVehicle(assetId);
+        }}
+      />
+    </div>
+  );
+};
+
+export default App;

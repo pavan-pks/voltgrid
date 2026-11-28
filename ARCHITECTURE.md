@@ -1,0 +1,6 @@
+# VoltGrid Architecture
+
+1. **Telemetry Stream (`simulator/` -> Condense -> Kafka):** Generates or ingests 1 Hz `ev_battery_telemetry` (`v1.0`) for `EV_041`–`EV_045` (`Tata Nexon EV`, `40.5 kWh`) across Bengaluru corridors, normalizing schemas and filtering out-of-bounds coordinates outside `lat 12.80..13.20`, `lon 77.45..77.80`.
+2. **Condense Stream Processing (`condense_pipeline/`):** Computes `power_kw`, `coolant_delta_c`, `usable_energy_kwh`, rolling `wh_per_km`, `effective_range_km`, `reachable_ratio`, and `fleet_state`, publishing enriched telemetry and proactive alerts (`RANGE_DEFICIT`, `THERMAL_SURGE`).
+3. **Backend Dispatch & WebSocket Bridge (`backend/`):** Consumes Kafka topics under a `loner_` consumer group, scores Bengaluru charging hubs by distance and availability, publishes reroute commands to `loner_ev_commands`, and broadcasts unified state to connected clients.
+4. **2.5D Operator Console (`frontend/`):** Renders the Archival Index light-mode UI, MapLibre 2.5D Bengaluru map, selected-vehicle split polylines, and one-click reroute approval.
