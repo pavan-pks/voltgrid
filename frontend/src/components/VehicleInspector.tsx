@@ -65,6 +65,10 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
   const voltage = live?.battery?.battery_voltage ?? 350;
   const currentAmp = live?.battery?.battery_current_amp ?? 0;
   const whPerKm = live?.wh_per_km_rolling ?? 145;
+  const tempTrend = live?.temp_trend_c_per_min ?? 0;
+  const thermalWatchEta = live?.thermal_watch_eta_min ?? null;
+  const chargeTarget = live?.charging?.target_soc_pct ?? null;
+  const thermalGated = live?.charging?.thermal_gated ?? false;
   const usableKwh = live?.usable_energy_kwh ?? 0;
   const effectiveRange = live?.effective_range_km ?? 0;
   const remainingRoute = live?.location?.remaining_route_km ?? 0;
@@ -481,6 +485,10 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
                 ['Voltage / current', `${voltage.toFixed(0)} V / ${currentAmp.toFixed(1)} A`],
                 ['Usable energy', `${usableKwh.toFixed(1)} kWh`],
                 ['Power draw', `${powerKw.toFixed(1)} kW`],
+                ['Temp trend', `${tempTrend >= 0 ? '+' : ''}${tempTrend.toFixed(2)}°C/min`],
+                ['Thermal forecast', thermalWatchEta != null ? `THERMAL_WATCH in ~${thermalWatchEta.toFixed(0)} min` : 'no warming trend'],
+                ['Charge target', chargeTarget != null ? `${chargeTarget.toFixed(0)}%` : '—'],
+                ['Thermal gate', thermalGated ? 'pre-conditioning' : 'armed'],
               ].map(([label, value]) => (
                 <div key={label} className="flex items-center justify-between py-2">
                   <dt className="text-[11px] text-ink-3">{label}</dt>

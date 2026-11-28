@@ -288,7 +288,8 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                       Autopilot issues the reroute automatically when charge or temperature demands
                       it — or the operator approves it. The command goes to{' '}
                       <span className="font-mono">loner_ev_commands</span>, the van drives to the
-                      hub, charges to 80%, then resumes to its delivery dock.
+                      hub, charges to a health-aware target (capped at 80%), then resumes to its
+                      delivery dock.
                     </>
                   ),
                 },
@@ -347,8 +348,10 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                     always override delivery priority and route immediately to the nearest DC charger
                     for active cooling. For range deficits, Autopilot ranks hubs using{' '}
                     <span className="font-mono text-ink">J = detour_min + charge_min + queue_min</span>{' '}
-                    toward the van&apos;s actual destination and caps fast-charging at{' '}
-                    <strong className="text-ink">80% SoC</strong> to avoid the slow CV taper.
+                    toward the van&apos;s actual destination, targets{' '}
+                    <strong className="text-ink">just enough SoC</strong> for the next leg, and never
+                    fast-charges past <strong className="text-ink">80%</strong> to avoid the slow CV
+                    taper.
                   </p>
                 </div>
 
@@ -371,6 +374,18 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                     <span className="font-mono text-ink">drive + charge + queue time</span> and drive legs
                     must be reachable on the pack. The winning charging branch animates on the map
                     with flowing dashes; the panel breaks down each leg with SoC flow and timing.
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="font-semibold text-[14px] text-ink">Battery &amp; Charging Intelligence</div>
+                  <p className="text-[12px] text-ink-2 leading-relaxed">
+                    The pack temperature trend (<span className="font-mono text-ink">°C/min</span>) drives a{' '}
+                    <strong className="text-ink">THERMAL_WATCH forecast</strong> — minutes until the
+                    pack reaches 42°C if the trend holds. Charging is health-aware: vans stop at the{' '}
+                    <strong className="text-ink">minimum energy the next leg needs</strong> (never past
+                    the 80% taper), and a hot pack is pre-conditioned with zero power before energy
+                    flows. Battery aging (SoH) shrinks usable energy and range directly.
                   </p>
                 </div>
               </div>

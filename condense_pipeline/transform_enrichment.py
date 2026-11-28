@@ -170,6 +170,10 @@ def normalize_ev_payload(raw: Any) -> dict[str, Any] | None:
     charging_power_kw = _as_finite_float(charging.get("charging_power_kw"))
     if charging_power_kw is None or charging_power_kw < 0.0:
         charging_power_kw = 0.0
+    target_soc_pct = _as_finite_float(charging.get("target_soc_pct"))
+    if target_soc_pct is not None:
+        target_soc_pct = round(min(100.0, max(0.0, target_soc_pct)), 1)
+    thermal_gated = bool(charging.get("thermal_gated", False))
 
     timestamp_utc = raw.get("timestamp_utc")
     if not isinstance(timestamp_utc, str) or not timestamp_utc.strip():
@@ -198,6 +202,8 @@ def normalize_ev_payload(raw: Any) -> dict[str, Any] | None:
             "is_charging": is_charging,
             "charging_station_id": charging_station_id,
             "charging_power_kw": round(charging_power_kw, 2),
+            "target_soc_pct": target_soc_pct,
+            "thermal_gated": thermal_gated,
         },
         "cooling": {
             "battery_coolant_inlet_temp_c": round(inlet_c, 2),
@@ -271,6 +277,7 @@ class EnrichmentPipeline:
         self._samples: dict[str, deque[_SamplePoint]] = defaultdict(deque)
         self._last_ts: dict[str, float] = {}
         self._aux_kw: dict[str, float] = {}
+        self._temp_history: dict[str, deque[tuple[float, float]]] = defaultdict(deque)
         self.rerouting_assets: set[str] = set()
 
     def set_rerouting(self, asset_id: str, active: bool) -> None:
@@ -285,6 +292,7 @@ class EnrichmentPipeline:
         self._samples.pop(asset_id, None)
         self._last_ts.pop(asset_id, None)
         self._aux_kw.pop(asset_id, None)
+        self._temp_history.pop(asset_id, None)
         self.rerouting_assets.discard(asset_id)
 
     def process(self, raw_payload: dict[str, Any]) -> dict[str, Any] | None:
@@ -330,6 +338,20 @@ class EnrichmentPipeline:
             speed_kmh=location["speed_kmh"],
             is_charging=charging["is_charging"],
         )
+
+        # Predictive thermal detection: warming trend (°C/min) and minutes until
+        # the pack reaches the THERMAL_WATCH threshold if the trend holds.
+        temp_trend_c_per_min = self._update_temp_trend(
+            asset_id=asset_id,
+            ts_sec=ts_sec,
+            temp_max_c=battery["battery_temp_max_c"],
+        )
+        thermal_watch_eta_min: float | None = None
+        if temp_trend_c_per_min > 0.05 and battery["battery_temp_max_c"] < THERMAL_WATCH_TEMP_MAX_C:
+            thermal_watch_eta_min = round(
+                (THERMAL_WATCH_TEMP_MAX_C - battery["battery_temp_max_c"]) / temp_trend_c_per_min,
+                1,
+            )
 
         effective_range_km = round(
             (usable_energy_kwh * 1000.0) / max(wh_per_km_rolling, MIN_WH_PER_KM), 2
@@ -384,8 +406,30 @@ class EnrichmentPipeline:
         enriched["projected_arrival_soc_pct"] = projected_arrival_soc_pct
         enriched["effective_range_km"] = effective_range_km
         enriched["reachable_ratio"] = reachable_ratio
+        enriched["temp_trend_c_per_min"] = temp_trend_c_per_min
+        enriched["thermal_watch_eta_min"] = thermal_watch_eta_min
         enriched["fleet_state"] = fleet_state
         return enriched
+
+    def _update_temp_trend(
+        self,
+        *,
+        asset_id: str,
+        ts_sec: float,
+        temp_max_c: float,
+    ) -> float:
+        """Warming trend of pack max temperature in °C/min over a 2-minute window."""
+        hist = self._temp_history[asset_id]
+        hist.append((ts_sec, temp_max_c))
+        cutoff = ts_sec - 120.0
+        while hist and hist[0][0] < cutoff:
+            hist.popleft()
+        if len(hist) < 2:
+            return 0.0
+        dt_min = (hist[-1][0] - hist[0][0]) / 60.0
+        if dt_min <= 0.0:
+            return 0.0
+        return round((hist[-1][1] - hist[0][1]) / dt_min, 3)
 
     def _update_aux_power_kw(
         self,

@@ -223,16 +223,31 @@ def plan_journey(
                 pred[key] = (i, b)
                 heapq.heappush(pq, (ncost, j, nb, (i, b)))
 
-        # Charge edge (hubs only): jump to the charge target, pay time + queue.
+        # Charge edge (hubs only): pay time + queue. Targets are battery-health
+        # aware — besides topping to the 80% taper cap, the search may take a
+        # "just enough for one onward hop + arrival margin" charge: less time at
+        # high power means faster turnaround and less pack wear. Dijkstra picks
+        # whichever target is actually fastest door-to-door.
         hub = nodes[i][2]
         if hub is not None and soc_here < CHARGE_TARGET_SOC_PCT:
-            nb = bucket(CHARGE_TARGET_SOC_PCT)
-            ncost = cost + _charge_min_for(soc_here, CHARGE_TARGET_SOC_PCT, usable_kwh, hub) + queue_of(hub)
-            key = (i, nb)
-            if ncost < best.get(key, math.inf) - 1e-9:
-                best[key] = ncost
-                pred[key] = (i, b)
-                heapq.heappush(pq, (ncost, i, nb, (i, b)))
+            target_buckets = {bucket(CHARGE_TARGET_SOC_PCT)}
+            for j in range(n):
+                if j == i:
+                    continue
+                need = drive_energy_pct(i, j) + MIN_ARRIVAL_SOC_PCT
+                tb = math.ceil(max(need, soc_here) / SOC_STEP_PCT)
+                if tb <= bucket(CHARGE_TARGET_SOC_PCT):
+                    target_buckets.add(tb)
+            for tb in sorted(target_buckets):
+                target_soc = tb * SOC_STEP_PCT
+                if target_soc <= soc_here + 1e-9:
+                    continue
+                ncost = cost + _charge_min_for(soc_here, target_soc, usable_kwh, hub) + queue_of(hub)
+                key = (i, tb)
+                if ncost < best.get(key, math.inf) - 1e-9:
+                    best[key] = ncost
+                    pred[key] = (i, b)
+                    heapq.heappush(pq, (ncost, i, tb, (i, b)))
 
     # ---- reconstruct ----------------------------------------------------
     def _nearest_geometry(a: Waypoint, b: Waypoint) -> List[Waypoint]:
