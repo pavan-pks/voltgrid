@@ -119,6 +119,27 @@ class TestChargingPlans:
                 assert len(leg.waypoints) >= 2
 
 
+class TestPlanDirectConsistency:
+    def test_plan_never_contradicts_direct_verdict(self):
+        """Screenshot bug regression: 'Direct · no charge needed' shown next to
+        'falls 0.9 km short'. Quantisation used to round 3% SoC up to 4%, so the
+        search claimed a direct run the direct check rejected. The plan verdict
+        and the direct verdict must now agree exactly."""
+        for soc in (3.0, 3.5, 4.0, 25.0, 55.0):
+            plan = make_plan(soc_pct=soc, dest_lat=12.99, dest_lon=77.63)
+            if plan.feasible and plan.charge_stops == 0:
+                assert plan.direct_feasible is True, soc
+            if plan.direct_feasible:
+                assert plan.feasible and plan.charge_stops == 0, soc
+
+    def test_low_soc_short_trip_reports_shortfall_not_direct(self):
+        plan = make_plan(soc_pct=3.0, dest_lat=12.99, dest_lon=77.63)
+        assert plan.direct_feasible is False
+        assert plan.direct_shortfall_km > 0
+        if plan.charge_stops == 0:
+            assert plan.feasible is False
+
+
 class TestOptimality:
     def test_dijkstra_single_stop_matches_brute_force(self):
         """The chosen charging stop must be the fastest single-stop option."""

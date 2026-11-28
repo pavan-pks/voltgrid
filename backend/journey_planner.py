@@ -175,8 +175,13 @@ def plan_journey(
         return dist[i][j] / URBAN_SPEED_KMH * 60.0
 
     # ---- direct (no-charge) reference -----------------------------------
+    # Feasibility uses the SAME bucket-quantised predicate as the search edges
+    # below, so "plan is direct" and "direct is feasible" can never disagree.
+    def bucket(soc: float) -> int:
+        return int(math.floor(min(100.0, max(0.0, soc)) / SOC_STEP_PCT))
+
     direct_energy = drive_energy_pct(0, 1)
-    direct_feasible = soc_pct - direct_energy >= MIN_ARRIVAL_SOC_PCT
+    direct_feasible = bucket(soc_pct) * SOC_STEP_PCT - direct_energy >= MIN_ARRIVAL_SOC_PCT
     direct_min = drive_min(0, 1) if direct_feasible else None
     direct_shortfall_km = 0.0
     if not direct_feasible:
@@ -184,9 +189,6 @@ def plan_journey(
         direct_shortfall_km = round(deficit_pct / 100.0 * usable_kwh / (wh_per_km / 1000.0), 2)
 
     # ---- Dijkstra over (node, soc bucket) -------------------------------
-    def bucket(soc: float) -> int:
-        return int(round(min(100.0, max(0.0, soc)) / SOC_STEP_PCT))
-
     start_state = (0, bucket(soc_pct))
     # cost_minutes, node, soc_bucket, predecessor
     pq: List[Tuple[float, int, int, Optional[Tuple[int, int]]]] = [(0.0, start_state[0], start_state[1], None)]

@@ -347,7 +347,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
     if (!journeyBadgeRef.current) {
       const el = document.createElement('div');
       el.className = 'vg-journey-badge';
-      el.innerHTML = '<span>&#9889; Charge stop &middot; auto-routed</span>';
+      el.textContent = 'Charge stop';
       journeyBadgeRef.current = new maplibregl.Marker({ element: el, anchor: 'bottom' })
         .setLngLat([at[1], at[0]])
         .addTo(map);
