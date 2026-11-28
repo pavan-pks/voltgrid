@@ -96,11 +96,43 @@ export interface RoutePolylines {
   continuation: PolylineSegment;
 }
 
+export interface JourneyLeg {
+  kind: 'drive' | 'charge';
+  from_name: string;
+  to_name: string;
+  from_latlon: [number, number];
+  to_latlon: [number, number];
+  hub_id: string | null;
+  distance_km: number;
+  drive_min: number | null;
+  charge_min: number | null;
+  queue_min: number | null;
+  soc_start_pct: number;
+  soc_end_pct: number;
+  waypoints: [number, number][];
+}
+
+export interface JourneyPlan {
+  algorithm: string;
+  feasible: boolean;
+  total_min: number;
+  total_km: number;
+  charge_stops: number;
+  via_label: string;
+  direct: {
+    feasible: boolean;
+    minutes: number | null;
+    shortfall_km: number;
+  };
+  legs: JourneyLeg[];
+}
+
 export interface VehicleDetailResponse {
   asset_id: string;
   corridor_name: string;
   telemetry: EVTelemetry;
   scored_hubs: ChargingHub[];
   target_hub_id?: string | null;
+  journey?: JourneyPlan | null;
   polylines: RoutePolylines;
 }

@@ -29,6 +29,12 @@ from backend.live_routes import set_route as set_live_route
 from backend.ws_manager import ws_manager
 from condense_pipeline.alert_rules import AlertEvaluator
 from simulator.ev_telemetry_sim import DRAIN_ACCEL
+
+# Journey planning and reserve projections must model the simulator's
+# accelerated pack drain, not wall-clock physics.
+import os as _os
+
+_os.environ.setdefault("VOLTGRID_DRAIN_SCALE", str(DRAIN_ACCEL))
 from condense_pipeline.transform_enrichment import EnrichmentPipeline
 from simulator.ev_telemetry_sim import VehicleSimState
 from simulator.routes_blr import VEHICLE_PROFILES

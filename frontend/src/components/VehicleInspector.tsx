@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { X, CheckCircle, ChevronDown, ChevronUp } from 'lucide-react';
-import { EVTelemetry, VehicleDetailResponse } from '../types/telemetry';
+import { EVTelemetry, JourneyLeg, VehicleDetailResponse } from '../types/telemetry';
 import { pathLengthKm } from '../lib/geo';
 
 interface VehicleInspectorProps {
@@ -267,56 +267,141 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
           </button>
           {showJourney && (
             <div className="pb-3">
-              {/* Stage: current position */}
-              <div className="flex items-center gap-2.5">
-                <span className="w-2.5 h-2.5 rounded-full border-2 border-ink bg-surface shrink-0" />
-                <span className="text-[12px] font-semibold text-ink">Now</span>
-              </div>
-
-              {/* Leg: drive to the charge stop (or straight to the dock) */}
-              <div className="flex items-center gap-2.5 h-6">
-                <span className="w-2.5 flex justify-center self-stretch shrink-0">
-                  <span className="w-px h-full bg-line" />
-                </span>
-                <span className="font-mono text-[10px] text-ink-3">
-                  Drive {hasChargeBranch ? journeyLegLabel(journeyHub?.distance_km ?? 0) : journeyLegLabel(remainingRoute)}
-                </span>
-              </div>
-
-              {hasChargeBranch && journeyHub ? (
-                <>
-                  {/* Stage: charging stop */}
-                  <div className="flex items-center gap-2.5">
-                    <span className="w-2.5 h-2.5 rounded-full border-2 border-accent bg-accent shrink-0" />
-                    <div className="min-w-0">
-                      <div className="text-[12px] font-semibold text-ink truncate">{journeyHub.name}</div>
-                      <div className="text-[10px] text-ok">
-                        Charge to 80% · {journeyHub.est_charge_min ?? '—'} min
-                        {queueMin > 0 ? ` · queue ${queueMin} min` : ''}
+              {detail?.journey ? (
+                (() => {
+                  const journey = detail.journey;
+                  const socNow = telemetry?.battery?.state_of_charge_pct ?? 0;
+                  const legLabel = (leg: JourneyLeg) =>
+                    leg.kind === 'charge'
+                      ? `Charge · ${leg.charge_min ?? '—'} min${(leg.queue_min ?? 0) > 0 ? ` +${leg.queue_min} queue` : ''}`
+                      : `${leg.distance_km.toFixed(1)} km · ${Math.round(leg.drive_min ?? 0)} min`;
+                  return (
+                    <>
+                      {/* Plan summary: optimal door-to-door under the delay model */}
+                      <div className="flex items-center justify-between mb-2.5 rounded border border-line bg-surface-2 px-2.5 py-1.5">
+                        <span className="text-[10px] font-semibold text-ink">
+                          {journey.charge_stops === 0
+                            ? 'Direct · no charge needed'
+                            : `Optimal plan · ${journey.charge_stops} charge${journey.charge_stops > 1 ? 's' : ''}`}
+                        </span>
+                        <span className="font-mono text-[10px] tabular-nums text-ink-2">
+                          {Math.round(journey.total_min)} min · {journey.total_km.toFixed(1)} km
+                        </span>
                       </div>
-                    </div>
+                      {!journey.direct.feasible && journey.direct.shortfall_km > 0 && (
+                        <div className="mb-2.5 font-mono text-[10px] text-ink-3">
+                          Direct route falls {journey.direct.shortfall_km.toFixed(0)} km short on range
+                          {journey.direct.minutes === null ? '' : ` · adds ${Math.round(journey.total_min - journey.direct.minutes)} min`}
+                        </div>
+                      )}
+
+                      {/* Stage: current position */}
+                      <div className="flex items-center gap-2.5">
+                        <span className="w-2.5 h-2.5 rounded-full border-2 border-ink bg-surface shrink-0" />
+                        <span className="text-[12px] font-semibold text-ink">Now</span>
+                        <span className="font-mono text-[10px] text-ink-3 ml-auto">SoC {socNow.toFixed(0)}%</span>
+                      </div>
+
+                      {journey.legs.map((leg, i) => (
+                        <div key={i}>
+                          {/* Leg label along the connector */}
+                          <div className="flex items-center gap-2.5 h-6">
+                            <span className="w-2.5 flex justify-center self-stretch shrink-0">
+                              <span className={`w-px h-full ${leg.kind === 'charge' ? 'bg-accent-soft' : 'bg-line'}`} />
+                            </span>
+                            <span className="font-mono text-[10px] text-ink-3">{legLabel(leg)}</span>
+                            <span className="font-mono text-[10px] text-ink-3 ml-auto tabular-nums">
+                              {leg.soc_start_pct.toFixed(0)}% → {leg.soc_end_pct.toFixed(0)}%
+                            </span>
+                          </div>
+
+                          {/* Stage: the leg's destination */}
+                          {leg.kind === 'charge' ? (
+                            <div className="flex items-center gap-2.5">
+                              <span className="w-2.5 h-2.5 rounded-full border-2 border-accent bg-accent shrink-0" />
+                              <div className="min-w-0">
+                                <div className="text-[12px] font-semibold text-ink truncate">{leg.to_name}</div>
+                                <div className="text-[10px] text-ok">Charging stop {i > 0 ? '' : '· branch to charger'}</div>
+                              </div>
+                            </div>
+                          ) : leg.to_name === 'Delivery dock' ? (
+                            <div className="flex items-center gap-2.5">
+                              <span className="w-2.5 h-2.5 rounded-full border-2 border-ink bg-ink shrink-0" />
+                              <div className="min-w-0">
+                                <div className="text-[12px] font-semibold text-ink truncate">Delivery dock</div>
+                                <div className="text-[10px] text-ink-3 truncate">
+                                  {detail?.corridor_name || 'Bengaluru corridor'}
+                                </div>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-2.5">
+                              <span className="w-2.5 h-2.5 rounded-full border-2 border-ink-2 bg-surface shrink-0" />
+                              <div className="min-w-0">
+                                <div className="text-[12px] font-semibold text-ink truncate">{leg.to_name}</div>
+                                <div className="text-[10px] text-ink-3">Via street route</div>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </>
+                  );
+                })()
+              ) : (
+                <>
+                  {/* Stage: current position */}
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-2.5 h-2.5 rounded-full border-2 border-ink bg-surface shrink-0" />
+                    <span className="text-[12px] font-semibold text-ink">Now</span>
                   </div>
 
-                  {/* Leg: charge stop to delivery dock */}
+                  {/* Leg: drive to the charge stop (or straight to the dock) */}
                   <div className="flex items-center gap-2.5 h-6">
                     <span className="w-2.5 flex justify-center self-stretch shrink-0">
                       <span className="w-px h-full bg-line" />
                     </span>
-                    <span className="font-mono text-[10px] text-ink-3">Drive {journeyLegLabel(contKm)}</span>
+                    <span className="font-mono text-[10px] text-ink-3">
+                      Drive {hasChargeBranch ? journeyLegLabel(journeyHub?.distance_km ?? 0) : journeyLegLabel(remainingRoute)}
+                    </span>
+                  </div>
+
+                  {hasChargeBranch && journeyHub ? (
+                    <>
+                      {/* Stage: charging stop */}
+                      <div className="flex items-center gap-2.5">
+                        <span className="w-2.5 h-2.5 rounded-full border-2 border-accent bg-accent shrink-0" />
+                        <div className="min-w-0">
+                          <div className="text-[12px] font-semibold text-ink truncate">{journeyHub.name}</div>
+                          <div className="text-[10px] text-ok">
+                            Charge to 80% · {journeyHub.est_charge_min ?? '—'} min
+                            {queueMin > 0 ? ` · queue ${queueMin} min` : ''}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Leg: charge stop to delivery dock */}
+                      <div className="flex items-center gap-2.5 h-6">
+                        <span className="w-2.5 flex justify-center self-stretch shrink-0">
+                          <span className="w-px h-full bg-line" />
+                        </span>
+                        <span className="font-mono text-[10px] text-ink-3">Drive {journeyLegLabel(contKm)}</span>
+                      </div>
+                    </>
+                  ) : null}
+
+                  {/* Stage: delivery */}
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-2.5 h-2.5 rounded-full border-2 border-ink bg-ink shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-[12px] font-semibold text-ink truncate">Delivery dock</div>
+                      <div className="text-[10px] text-ink-3 truncate">
+                        {detail?.corridor_name || 'Bengaluru corridor'}
+                      </div>
+                    </div>
                   </div>
                 </>
-              ) : null}
-
-              {/* Stage: delivery */}
-              <div className="flex items-center gap-2.5">
-                <span className="w-2.5 h-2.5 rounded-full border-2 border-ink bg-ink shrink-0" />
-                <div className="min-w-0">
-                  <div className="text-[12px] font-semibold text-ink truncate">Delivery dock</div>
-                  <div className="text-[10px] text-ink-3 truncate">
-                    {detail?.corridor_name || 'Bengaluru corridor'}
-                  </div>
-                </div>
-              </div>
+              )}
             </div>
           )}
         </div>

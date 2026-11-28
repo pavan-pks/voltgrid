@@ -204,3 +204,44 @@ class TestChargingLegPathSource:
         assert body["polylines"]["continuation"]["coordinates"] == []
         # The driven path still shows, sourced from the live route.
         assert len(body["polylines"]["detour"]["coordinates"]) >= 2
+
+
+class TestJourneyInDetail:
+    def setup_method(self) -> None:
+        live_routes.clear_routes()
+
+    def teardown_method(self) -> None:
+        live_routes.clear_routes()
+
+    def test_detail_includes_dijkstra_journey(self):
+        live_routes.set_route("EV_041", [(12.950, 77.610), (12.965, 77.650)], dest=(12.965, 77.650))
+        t = _telemetry("EV_041", 12.950, 77.610)
+
+        with mock.patch("backend.main.get_fleet_snapshot", return_value=[t]):
+            body = client.get("/api/fleet/EV_041").json()
+
+        journey = body["journey"]
+        assert journey["algorithm"] == "dijkstra"
+        assert journey["feasible"] is True
+        assert journey["legs"][0]["kind"] == "drive"
+        assert journey["direct"]["feasible"] is True
+
+    def test_planned_charge_branch_drawn_when_trip_infeasible(self):
+        # A 10% pack cannot finish a ~30 km trip: the optimal plan inserts a
+        # charge stop and the map shows the planned branch (amber + green).
+        live_routes.set_route(
+            "EV_041",
+            [(12.950, 77.610), (13.020, 77.700), (13.100, 77.780)],
+            dest=(13.100, 77.780),
+        )
+        t = _telemetry("EV_041", 12.950, 77.610)
+        t["battery"]["state_of_charge_pct"] = 10.0
+
+        with mock.patch("backend.main.get_fleet_snapshot", return_value=[t]):
+            body = client.get("/api/fleet/EV_041").json()
+
+        assert body["journey"]["charge_stops"] >= 1
+        polys = body["polylines"]
+        assert polys["reachable"]["coordinates"] == []
+        assert len(polys["detour"]["coordinates"]) >= 2
+        assert len(polys["continuation"]["coordinates"]) >= 2

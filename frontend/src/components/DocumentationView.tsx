@@ -361,6 +361,18 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                     leg above reserve; if not, it charges at the optimal nearby hub first.
                   </p>
                 </div>
+
+                <div className="space-y-1.5">
+                  <div className="font-semibold text-[14px] text-ink">Journey Planning (Dijkstra)</div>
+                  <p className="text-[12px] text-ink-2 leading-relaxed">
+                    <span className="font-mono text-ink">Route &amp; stops</span> scans the{' '}
+                    <strong className="text-ink">whole journey</strong>: a Dijkstra search over delivery
+                    points and charging hubs where every candidate path costs{' '}
+                    <span className="font-mono text-ink">drive + charge + queue time</span> and drive legs
+                    must be reachable on the pack. The winning charging branch animates on the map
+                    with flowing dashes; the panel breaks down each leg with SoC flow and timing.
+                  </p>
+                </div>
               </div>
             </div>
 
