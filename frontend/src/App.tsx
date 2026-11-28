@@ -20,6 +20,9 @@ const getViewFromHash = (): AppView => {
   return 'console';
 };
 
+const isAtRiskState = (state?: string): boolean =>
+  !!state && (state.startsWith('CRITICAL') || state === 'WATCH' || state === 'REROUTING');
+
 export const App: React.FC = () => {
   const [fleet, setFleet] = useState<Record<string, EVTelemetry>>({});
   const [alerts, setAlerts] = useState<AlertEvent[]>([]);
@@ -102,6 +105,33 @@ export const App: React.FC = () => {
     [fetchVehicleDetail],
   );
 
+  // Route previews for at-risk vehicles: their charging branch shows on the map
+  // (thin lines) even before the operator selects them.
+  const [routePreviews, setRoutePreviews] = useState<Record<string, RoutePolylines>>({});
+
+  const syncRoutePreview = useCallback(async (assetId: string) => {
+    try {
+      const res = await fetch(`/api/fleet/${assetId}`);
+      if (res.ok) {
+        const data: VehicleDetailResponse = await res.json();
+        if (data.polylines) {
+          setRoutePreviews((prev) => ({ ...prev, [assetId]: data.polylines }));
+        }
+      }
+    } catch (err) {
+      console.error('Failed to fetch route preview:', err);
+    }
+  }, []);
+
+  const clearRoutePreview = useCallback((assetId: string) => {
+    setRoutePreviews((prev) => {
+      if (!(assetId in prev)) return prev;
+      const next = { ...prev };
+      delete next[assetId];
+      return next;
+    });
+  }, []);
+
   // Establish WebSocket connection with auto-reconnect (created exactly once;
   // handlers read current state via refs instead of re-creating the socket)
   useEffect(() => {
@@ -134,6 +164,9 @@ export const App: React.FC = () => {
             setFleet(initialFleet);
             if (payload.hubs) setHubs(payload.hubs);
             if (payload.active_alerts) setAlerts(payload.active_alerts);
+            Object.entries(initialFleet).forEach(([id, v]) => {
+              if (isAtRiskState(v.fleet_state)) syncRoutePreview(id);
+            });
           } else if (payload.type === 'telemetry') {
             const assetId = payload.asset_id;
             const data: EVTelemetry = payload.data;
@@ -144,8 +177,16 @@ export const App: React.FC = () => {
               [assetId]: data,
             }));
             // If vehicle state transitioned (e.g. into REROUTING or CHARGING), refresh geometry once without glitching
-            if (assetId === selectedAssetIdRef.current && previousState !== data.fleet_state) {
-              fetchVehicleDetail(assetId);
+            if (previousState !== data.fleet_state) {
+              if (assetId === selectedAssetIdRef.current) {
+                fetchVehicleDetail(assetId);
+              }
+              // Mirror the charging branch on the map for at-risk vehicles
+              if (isAtRiskState(data.fleet_state)) {
+                syncRoutePreview(assetId);
+              } else {
+                clearRoutePreview(assetId);
+              }
             }
           } else if (payload.type === 'alert') {
             const alertData: AlertEvent = payload.data;
@@ -197,7 +238,7 @@ export const App: React.FC = () => {
       if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
       if (wsRef.current) wsRef.current.close();
     };
-  }, [fetchVehicleDetail]);
+  }, [fetchVehicleDetail, syncRoutePreview, clearRoutePreview]);
 
   // Dispatch operator charger reroute
   const handleApproveReroute = async (assetId: string, targetHubId: string) => {
@@ -299,6 +340,7 @@ export const App: React.FC = () => {
             hubs={hubs}
             selectedAssetId={selectedAssetId}
             polylines={currentPolylines}
+            previewPolylines={routePreviews}
             onSelectVehicle={handleSelectVehicle}
             theme={theme}
           />

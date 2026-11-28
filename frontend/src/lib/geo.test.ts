@@ -4,6 +4,8 @@ import {
   BLR_LAT_MIN,
   BLR_LON_MAX,
   BLR_LON_MIN,
+  haversineKm,
+  pathLengthKm,
   sanitizeLatLng,
   toMaplibreLine,
 } from './geo';
@@ -52,5 +54,37 @@ describe('toMaplibreLine', () => {
   it('returns an empty array for null or undefined input', () => {
     expect(toMaplibreLine(null)).toEqual([]);
     expect(toMaplibreLine(undefined)).toEqual([]);
+  });
+});
+
+describe('haversineKm', () => {
+  it('returns 0 for identical points', () => {
+    expect(haversineKm([12.95, 77.6], [12.95, 77.6])).toBe(0);
+  });
+
+  it('measures a known short distance', () => {
+    // 0.01 deg of latitude ≈ 1.112 km
+    const d = haversineKm([12.95, 77.6], [12.96, 77.6]);
+    expect(d).toBeGreaterThan(1.05);
+    expect(d).toBeLessThan(1.17);
+  });
+});
+
+describe('pathLengthKm', () => {
+  it('sums consecutive legs of a polyline', () => {
+    const len = pathLengthKm([
+      [12.95, 77.6],
+      [12.96, 77.6],
+      [12.97, 77.6],
+    ]);
+    expect(len).toBeGreaterThan(2.1);
+    expect(len).toBeLessThan(2.35);
+  });
+
+  it('returns 0 for null, short, or malformed input', () => {
+    expect(pathLengthKm(null)).toBe(0);
+    expect(pathLengthKm([[12.95, 77.6]])).toBe(0);
+    expect(pathLengthKm([])).toBe(0);
+    expect(pathLengthKm([[NaN, NaN], [12.9, 77.6]])).toBe(0);
   });
 });

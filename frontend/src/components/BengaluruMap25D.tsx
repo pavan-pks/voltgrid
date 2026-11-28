@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { Box, Crosshair, Layers, Users } from 'lucide-react';
 import { EVTelemetry, ChargingHub, RoutePolylines } from '../types/telemetry';
 import { sanitizeLatLng, toMaplibreLine } from '../lib/geo';
@@ -18,6 +17,7 @@ interface BengaluruMap25DProps {
   hubs: ChargingHub[];
   selectedAssetId: string | null;
   polylines: RoutePolylines | null;
+  previewPolylines: Record<string, RoutePolylines>;
   onSelectVehicle: (assetId: string | null) => void;
   theme: Theme;
 }
@@ -38,151 +38,166 @@ interface AnimatedVehicleState {
 }
 
 /**
- * Build a sleek, aerodynamic 3D White EV Delivery Van mesh in Three.js.
- * Forward is -Y, Up is +Z, Right is +X (all positive scale, zero backface culling inversion).
+ * Procedural 3D EV delivery van (forward = +Y, up = +Z, right = +X).
+ * Clean white body with dark glass, wheels, lights, and a roof status beacon.
  */
-function build3DWhiteVanMesh(): { group: THREE.Group; statusBeacon: THREE.Mesh } {
+function buildDeliveryVanMesh(): { group: THREE.Group; statusBeacon: THREE.Mesh } {
   const group = new THREE.Group();
 
-  const whitePaint = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    roughness: 0.18,
-    metalness: 0.15,
-  });
-  const roofTrimMat = new THREE.MeshStandardMaterial({
-    color: 0xe2e8f0,
-    roughness: 0.3,
-    metalness: 0.2,
-  });
-  const darkTrim = new THREE.MeshStandardMaterial({
-    color: 0x1e293b,
-    roughness: 0.65,
-    metalness: 0.25,
-  });
-  const glassMat = new THREE.MeshStandardMaterial({
-    color: 0x0f172a,
-    roughness: 0.06,
-    metalness: 0.85,
-  });
-  const tireMat = new THREE.MeshStandardMaterial({
-    color: 0x0f172a,
-    roughness: 0.85,
-  });
-  const rimMat = new THREE.MeshStandardMaterial({
-    color: 0xe2e8f0,
-    roughness: 0.25,
-    metalness: 0.8,
-  });
-  const headlightMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  const whitePaint = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.32, metalness: 0.1 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0xd9dde3, roughness: 0.5, metalness: 0.2 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x23272e, roughness: 0.55, metalness: 0.25 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x2b3a52, roughness: 0.18, metalness: 0.55 });
+  const tireMat = new THREE.MeshStandardMaterial({ color: 0x1b1e24, roughness: 0.85 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0xc9ced6, roughness: 0.3, metalness: 0.5 });
+  const headlightMat = new THREE.MeshBasicMaterial({ color: 0xbfe3ff });
   const taillightMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
   const beaconMat = new THREE.MeshBasicMaterial({ color: 0x16a34a });
 
+  const add = (
+    geo: THREE.BufferGeometry,
+    mat: THREE.Material,
+    x: number,
+    y: number,
+    z: number,
+  ) => {
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y, z);
+    group.add(mesh);
+    return mesh;
+  };
+
   // Soft ground shadow footprint
   const shadow = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.7, 5.6),
-    new THREE.MeshBasicMaterial({
-      color: 0x0f172a,
-      transparent: true,
-      opacity: 0.26,
-      depthWrite: false,
-    })
+    new THREE.CircleGeometry(2.6, 28),
+    new THREE.MeshBasicMaterial({ color: 0x101013, transparent: true, opacity: 0.16, depthWrite: false }),
   );
-  shadow.position.set(0, 0, 0.03);
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.scale.set(0.62, 1, 1);
+  shadow.position.set(0, -0.2, 0.02);
   group.add(shadow);
 
-  // Sleek aerodynamic side profile extruded along X (front = -Y, rear = +Y, up = +Z)
-  const profile = new THREE.Shape();
-  profile.moveTo(-2.45, 0.42); // Front bumper bottom (-Y)
-  profile.lineTo(-2.5, 0.95);  // Front nose
-  profile.quadraticCurveTo(-2.35, 1.32, -1.95, 1.42); // Sloped hood
-  profile.lineTo(-1.15, 2.25); // Sleek angled windshield
-  profile.quadraticCurveTo(-0.85, 2.42, -0.3, 2.44);  // Curved cab roof transition
-  profile.lineTo(2.15, 2.42);  // Long cargo roofline
-  profile.quadraticCurveTo(2.42, 2.38, 2.45, 2.1);    // Rounded rear roof edge
-  profile.lineTo(2.48, 0.42);  // Rear tail (+Y)
-  profile.closePath();
+  // Cargo box + roof cap
+  add(new THREE.BoxGeometry(2.3, 3.3, 2.05), whitePaint, 0, -0.95, 1.62);
+  add(new THREE.BoxGeometry(2.12, 3.05, 0.18), trimMat, 0, -0.95, 2.7);
+  // Rear door seam
+  add(new THREE.BoxGeometry(0.06, 0.06, 1.7), darkMat, 0, -2.62, 1.62);
 
-  const bodyGeo = new THREE.ExtrudeGeometry(profile, {
-    depth: 1.76,
-    bevelEnabled: true,
-    bevelThickness: 0.14,
-    bevelSize: 0.12,
-    bevelSegments: 4,
-    curveSegments: 10,
-  });
-  // Rotate so shape X -> world Y (front -Y, rear +Y), shape Y -> world Z (up), extrude Z -> world X
-  bodyGeo.translate(0, 0, -0.88);
-  bodyGeo.rotateY(Math.PI / 2);
-  bodyGeo.rotateZ(Math.PI / 2);
+  // Cabin + windshield + side glass
+  add(new THREE.BoxGeometry(2.12, 1.75, 1.45), whitePaint, 0, 1.45, 1.28);
+  const windshield = add(new THREE.BoxGeometry(1.86, 0.14, 0.78), glassMat, 0, 2.26, 1.62);
+  windshield.rotation.x = -0.32;
+  add(new THREE.BoxGeometry(0.08, 1.15, 0.62), glassMat, 1.06, 1.45, 1.66);
+  add(new THREE.BoxGeometry(0.08, 1.15, 0.62), glassMat, -1.06, 1.45, 1.66);
 
-  const bodyMesh = new THREE.Mesh(bodyGeo, whitePaint);
-  group.add(bodyMesh);
+  // Front bumper, grille, lights
+  add(new THREE.BoxGeometry(2.18, 0.28, 0.42), darkMat, 0, 2.34, 0.72);
+  add(new THREE.BoxGeometry(1.2, 0.12, 0.3), trimMat, 0, 2.38, 1.02);
+  add(new THREE.BoxGeometry(0.52, 0.12, 0.24), headlightMat, 0.78, 2.36, 1.18);
+  add(new THREE.BoxGeometry(0.52, 0.12, 0.24), headlightMat, -0.78, 2.36, 1.18);
+  add(new THREE.BoxGeometry(0.34, 0.1, 0.52), taillightMat, 0.86, -2.6, 1.55);
+  add(new THREE.BoxGeometry(0.34, 0.1, 0.52), taillightMat, -0.86, -2.6, 1.55);
 
-  // Dark lower rocker skirt & bumpers
-  const skirt = new THREE.Mesh(new THREE.BoxGeometry(2.06, 5.12, 0.26), darkTrim);
-  skirt.position.set(0, 0, 0.38);
-  group.add(skirt);
+  // Rocker panels + mirrors
+  add(new THREE.BoxGeometry(0.07, 3.6, 0.34), trimMat, 1.14, -0.35, 0.66);
+  add(new THREE.BoxGeometry(0.07, 3.6, 0.34), trimMat, -1.14, -0.35, 0.66);
+  add(new THREE.BoxGeometry(0.26, 0.1, 0.2), darkMat, 1.32, 2.02, 1.82);
+  add(new THREE.BoxGeometry(0.26, 0.1, 0.2), darkMat, -1.32, 2.02, 1.82);
 
-  // Flush panoramic front windshield (-Y)
-  const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.98, 0.12), glassMat);
-  windshield.position.set(0, -1.56, 1.84);
-  windshield.rotation.x = 0.8;
-  group.add(windshield);
-
-  // Flush dark cabin side windows
-  const sideWinGeo = new THREE.BoxGeometry(2.03, 0.88, 0.56);
-  const sideWin = new THREE.Mesh(sideWinGeo, glassMat);
-  sideWin.position.set(0, -1.35, 1.72);
-  group.add(sideWin);
-
-  // Subtle side cargo crease accent
-  const cargoAccent = new THREE.Mesh(new THREE.BoxGeometry(2.02, 2.45, 0.08), roofTrimMat);
-  cargoAccent.position.set(0, 0.72, 1.45);
-  group.add(cargoAccent);
-
-  // Front LED DRL light bar + cyan EV accent (-Y nose)
-  const drlBar = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.08, 0.14), headlightMat);
-  drlBar.position.set(0, -2.58, 0.88);
-  group.add(drlBar);
-
-  const evBadge = new THREE.Mesh(
-    new THREE.BoxGeometry(0.45, 0.1, 0.18),
-    new THREE.MeshBasicMaterial({ color: 0x2563eb })
-  );
-  evBadge.position.set(0, -2.59, 0.88);
-  group.add(evBadge);
-
-  // Rear full-width LED taillight bar (+Y tail)
-  const tailBar = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.08, 0.16), taillightMat);
-  tailBar.position.set(0, 2.58, 1.08);
-  group.add(tailBar);
-
-  // 4 Wheels + Silver Alloy Rims
-  const wheelCoords: [number, number][] = [
-    [-0.98, -1.48],
-    [0.98, -1.48],
-    [-0.98, 1.48],
-    [0.98, 1.48],
-  ];
-  const tireGeo = new THREE.CylinderGeometry(0.4, 0.4, 0.26, 20);
+  // Wheels
+  const tireGeo = new THREE.CylinderGeometry(0.52, 0.52, 0.3, 22);
   tireGeo.rotateZ(Math.PI / 2);
-  const rimGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.28, 16);
+  const rimGeo = new THREE.CylinderGeometry(0.29, 0.29, 0.32, 18);
   rimGeo.rotateZ(Math.PI / 2);
+  for (const [wx, wy] of [
+    [1.06, 1.55],
+    [-1.06, 1.55],
+    [1.06, -1.5],
+    [-1.06, -1.5],
+  ]) {
+    add(tireGeo, tireMat, wx, wy, 0.52);
+    add(rimGeo, rimMat, wx, wy, 0.52);
+  }
 
-  wheelCoords.forEach(([wx, wy]) => {
-    const tire = new THREE.Mesh(tireGeo, tireMat);
-    tire.position.set(wx, wy, 0.4);
-    const rim = new THREE.Mesh(rimGeo, rimMat);
-    rim.position.set(wx, wy, 0.4);
-    group.add(tire, rim);
-  });
-
-  // Sleek roof-mounted status light bar
-  const statusBeacon = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.42, 0.14), beaconMat);
-  statusBeacon.position.set(0, 0.3, 2.54);
+  // Roof status beacon
+  const statusBeacon = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.44, 0.16), beaconMat);
+  statusBeacon.position.set(0, 0.35, 2.86);
   group.add(statusBeacon);
 
   return { group, statusBeacon };
+}
+
+/**
+ * 3D charging-hub model: pad, canopy on posts, and two DC charger pillars.
+ */
+function buildChargingHubModel(): THREE.Group {
+  const group = new THREE.Group();
+
+  const padMat = new THREE.MeshStandardMaterial({ color: 0xb7bcc4, roughness: 0.85, metalness: 0.05 });
+  const whitePaint = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35, metalness: 0.1 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: 0.55, metalness: 0.25 });
+  const greenMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.45, metalness: 0.1 });
+
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) => {
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y, z);
+    group.add(mesh);
+    return mesh;
+  };
+
+  // Ground pad + canopy
+  add(new THREE.CylinderGeometry(2.7, 2.7, 0.14, 26), padMat, 0, 0, 0.07);
+  add(new THREE.BoxGeometry(4.5, 3.1, 0.22), whitePaint, 0, -0.1, 3.15);
+  add(new THREE.BoxGeometry(0.18, 0.18, 3.05), darkMat, 1.95, -1.3, 1.6);
+  add(new THREE.BoxGeometry(0.18, 0.18, 3.05), darkMat, -1.95, -1.3, 1.6);
+
+  // Two DC charger pillars with screens and green status bands
+  for (const px of [1.05, -1.05]) {
+    add(new THREE.BoxGeometry(0.62, 0.52, 1.55), whitePaint, px, 0.45, 0.9);
+    add(new THREE.BoxGeometry(0.44, 0.06, 0.5), darkMat, px, 0.72, 1.18);
+    add(new THREE.BoxGeometry(0.5, 0.1, 0.18), greenMat, px, 0.72, 1.62);
+    add(new THREE.BoxGeometry(0.1, 0.4, 0.1), darkMat, px + 0.34, 0.45, 1.05);
+  }
+
+  return group;
+}
+
+/**
+ * 3D delivery-dock model: platform, gate arch, parcels, and an accent flag.
+ */
+function buildDeliveryDockModel(): THREE.Group {
+  const group = new THREE.Group();
+
+  const padMat = new THREE.MeshStandardMaterial({ color: 0xb7bcc4, roughness: 0.85, metalness: 0.05 });
+  const whitePaint = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35, metalness: 0.1 });
+  const parcelMat = new THREE.MeshStandardMaterial({ color: 0xcbb28a, roughness: 0.8, metalness: 0.02 });
+  const accentMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.5, metalness: 0.1 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: 0.55, metalness: 0.25 });
+
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) => {
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y, z);
+    group.add(mesh);
+    return mesh;
+  };
+
+  // Platform + gate arch
+  add(new THREE.BoxGeometry(3.7, 2.7, 0.18), padMat, 0, 0, 0.09);
+  add(new THREE.BoxGeometry(0.28, 0.28, 2.25), whitePaint, 1.42, 0, 1.12);
+  add(new THREE.BoxGeometry(0.28, 0.28, 2.25), whitePaint, -1.42, 0, 1.12);
+  add(new THREE.BoxGeometry(3.25, 0.32, 0.32), whitePaint, 0, 0, 2.32);
+  add(new THREE.BoxGeometry(1.5, 0.12, 0.34), accentMat, 0, 0, 2.34);
+
+  // Parcels
+  add(new THREE.BoxGeometry(0.85, 0.85, 0.72), parcelMat, -0.75, 0.55, 0.55);
+  add(new THREE.BoxGeometry(0.62, 0.62, 0.52), parcelMat, 0.25, 0.72, 0.45);
+  add(new THREE.BoxGeometry(0.5, 0.5, 0.42), parcelMat, -0.28, -0.5, 0.4);
+
+  // Flag
+  add(new THREE.BoxGeometry(0.07, 0.07, 2.9), darkMat, 1.95, -1.05, 1.45);
+  add(new THREE.BoxGeometry(0.85, 0.05, 0.5), accentMat, 2.4, -1.05, 2.6);
+
+  return group;
 }
 
 function createDestinationDockHTML(): string {
@@ -243,11 +258,16 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
   hubs,
   selectedAssetId,
   polylines,
+  previewPolylines,
   onSelectVehicle,
   theme,
 }) => {
   const mapContainer = useRef<HTMLDivElement>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement>(null);
+  const hubsRef = useRef<ChargingHub[]>(hubs);
+  const destLngLatRef = useRef<[number, number] | null>(null);
+  const vanHitPositionsRef = useRef<Record<string, { x: number; y: number }>>({});
+  const onSelectRef = useRef(onSelectVehicle);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const vehicleLabelsRef = useRef<Record<string, maplibregl.Marker>>({});
   const hubMarkersRef = useRef<Record<string, maplibregl.Marker>>({});
@@ -265,6 +285,14 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
   useEffect(() => {
     selectedAssetRef.current = selectedAssetId;
   }, [selectedAssetId]);
+
+  useEffect(() => {
+    hubsRef.current = hubs;
+  }, [hubs]);
+
+  useEffect(() => {
+    onSelectRef.current = onSelectVehicle;
+  }, [onSelectVehicle]);
 
   useEffect(() => {
     droneModeRef.current = droneMode;
@@ -291,48 +319,27 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
     // Independent Three.js Overlay Renderer (zero shared WebGL state with MapLibre)
     const vanMeshes: Record<
       string,
-      { tiltGroup: THREE.Group; yawGroup: THREE.Group; statusBeacon: THREE.Mesh; isGltf: boolean }
+      { tiltGroup: THREE.Group; yawGroup: THREE.Group; statusBeacon: THREE.Mesh }
     > = {};
-    let templateVanScene: THREE.Group | null = null;
     let overlayAnimId: number | null = null;
     let overlayRenderer: THREE.WebGLRenderer | null = null;
     let overlayScene: THREE.Scene | null = null;
     let overlayCamera: THREE.OrthographicCamera | null = null;
 
-    const createOverlayVanInstance = (useGltf: boolean) => {
+    const createOverlayVanInstance = () => {
       const tiltGroup = new THREE.Group();
       const yawGroup = new THREE.Group();
       tiltGroup.add(yawGroup);
 
-      if (useGltf && templateVanScene) {
-        const alignGroup = new THREE.Group();
-        const model = templateVanScene.clone();
-        // CesiumMilkTruck.glb: +Y is Up, +X is Forward.
-        // 1) Rotate X +90deg -> +Y Up maps to +Z Up, +X Forward stays +X.
-        model.rotation.set(Math.PI / 2, 0, 0);
-        model.scale.set(1.15, 1.15, 1.15);
-        alignGroup.add(model);
-        // 2) Rotate Z 180deg (turned 90deg from previous) so model forward aligns with +Y (top of screen = relBearing 0).
-        alignGroup.rotation.set(0, 0, Math.PI);
-        yawGroup.add(alignGroup);
-
-        const beacon = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.55, 0.55, 0.14, 20),
-          new THREE.MeshBasicMaterial({ color: 0x16a34a })
-        );
-        beacon.rotation.x = Math.PI / 2;
-        beacon.position.set(0, 0, 3.15);
-        yawGroup.add(beacon);
-
-        return { tiltGroup, yawGroup, statusBeacon: beacon, isGltf: true };
-      }
-
-      const fallback = build3DWhiteVanMesh();
-      // Procedural fallback has forward = -Y; rotate Z 180deg so forward = +Y
-      fallback.group.rotation.z = Math.PI;
-      yawGroup.add(fallback.group);
-      return { tiltGroup, yawGroup, statusBeacon: fallback.statusBeacon, isGltf: false };
+      const van = buildDeliveryVanMesh();
+      yawGroup.add(van.group);
+      return { tiltGroup, yawGroup, statusBeacon: van.statusBeacon };
     };
+
+    // Static 3D POI models: charging hubs and the delivery dock
+    const hubMeshes: Record<string, THREE.Group> = {};
+    const dockMesh = buildDeliveryDockModel();
+    dockMesh.visible = false;
 
     if (overlayCanvasRef.current) {
       const canvas = overlayCanvasRef.current;
@@ -350,6 +357,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
 
       overlayScene = new THREE.Scene();
       overlayCamera = new THREE.OrthographicCamera(0, w, 0, -h, -500, 500);
+      overlayScene.add(dockMesh);
 
       const ambient = new THREE.AmbientLight(0xffffff, 1.4);
       overlayScene.add(ambient);
@@ -361,18 +369,6 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
       const rimLight = new THREE.DirectionalLight(0xe2e8f0, 0.65);
       rimLight.position.set(-150, -100, 160);
       overlayScene.add(rimLight);
-
-      const loader = new GLTFLoader();
-      loader.load(
-        '/models/ev_van.glb',
-        (gltf) => {
-          templateVanScene = gltf.scene;
-        },
-        undefined,
-        (err) => {
-          console.warn('Could not load /models/ev_van.glb, using procedural mesh:', err);
-        }
-      );
 
       const renderOverlay = () => {
         if (overlayRenderer && overlayScene && overlayCamera && mapRef.current && mapContainer.current) {
@@ -394,7 +390,6 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
             const pixelScale = Math.max(5.5, Math.min(12.5, 12.5 - (currentZoom - 12) * 1.6));
 
             const nowMs = performance.now();
-            const activeSelected = selectedAssetRef.current;
             const anims = animStatesRef.current;
 
             Object.entries(anims).forEach(([assetId, anim]) => {
@@ -411,26 +406,18 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
               }
 
               if (!vanMeshes[assetId]) {
-                const built = createOverlayVanInstance(Boolean(templateVanScene));
+                const built = createOverlayVanInstance();
                 vanMeshes[assetId] = built;
                 overlayScene!.add(built.tiltGroup);
-              } else if (!vanMeshes[assetId].isGltf && templateVanScene) {
-                overlayScene!.remove(vanMeshes[assetId].tiltGroup);
-                const upgraded = createOverlayVanInstance(true);
-                vanMeshes[assetId] = upgraded;
-                overlayScene!.add(upgraded.tiltGroup);
               }
 
               const { tiltGroup, yawGroup, statusBeacon } = vanMeshes[assetId];
-              if (activeSelected && activeSelected !== assetId) {
-                tiltGroup.visible = false;
-                return;
-              }
               tiltGroup.visible = true;
 
               (statusBeacon.material as THREE.MeshBasicMaterial).color.set(anim.statusColor);
 
               const screenPt = mapRef.current!.project([anim.currentLng, anim.currentLat]);
+              vanHitPositionsRef.current[assetId] = { x: screenPt.x, y: screenPt.y };
               const selectedBoost = anim.isSelected ? 1.15 : 1.0;
               const s = pixelScale * selectedBoost;
 
@@ -442,6 +429,34 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
               yawGroup.rotation.set(0, 0, -relBearingRad);
             });
 
+            // Keep 3D charging-hub models planted under their map pins
+            hubsRef.current.forEach((hub) => {
+              let mesh = hubMeshes[hub.hub_id];
+              if (!mesh) {
+                mesh = buildChargingHubModel();
+                hubMeshes[hub.hub_id] = mesh;
+                overlayScene!.add(mesh);
+              }
+              const hp = mapRef.current!.project([hub.longitude, hub.latitude]);
+              const hs = pixelScale * 1.05;
+              mesh.position.set(hp.x, -hp.y, 0);
+              mesh.scale.set(hs, hs, hs);
+              mesh.rotation.x = -pitchRad;
+            });
+
+            // Keep the 3D delivery-dock model at the selected vehicle's destination
+            const dest = destLngLatRef.current;
+            if (dest) {
+              const dp = mapRef.current!.project(dest);
+              const ds = pixelScale * 1.15;
+              dockMesh.visible = true;
+              dockMesh.position.set(dp.x, -dp.y, 0);
+              dockMesh.scale.set(ds, ds, ds);
+              dockMesh.rotation.x = -pitchRad;
+            } else {
+              dockMesh.visible = false;
+            }
+
             overlayRenderer.render(overlayScene, overlayCamera);
           }
         }
@@ -450,6 +465,28 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
 
       overlayAnimId = requestAnimationFrame(renderOverlay);
     }
+
+    // Click-to-select: hit-test 3D van positions so clicking a van selects it
+    const hitTestVan = (x: number, y: number): string | null => {
+      let best: string | null = null;
+      let bestDist = 36;
+      Object.entries(vanHitPositionsRef.current).forEach(([assetId, pos]) => {
+        const d = Math.hypot(pos.x - x, pos.y - y);
+        if (d < bestDist) {
+          bestDist = d;
+          best = assetId;
+        }
+      });
+      return best;
+    };
+
+    map.on('click', (e) => {
+      onSelectRef.current(hitTestVan(e.point.x, e.point.y));
+    });
+
+    map.on('mousemove', (e) => {
+      map.getCanvas().style.cursor = hitTestVan(e.point.x, e.point.y) ? 'pointer' : '';
+    });
 
     map.on('load', () => {
       // Subtle 3D white building extrusions
@@ -488,7 +525,11 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
       map.addSource('route-detour', { type: 'geojson', data: emptyGeoJSON as any });
       map.addSource('route-continuation', { type: 'geojson', data: emptyGeoJSON as any });
 
-      // Google-Maps-style route casing + inner fill layers
+      // Route casing + inner fill layers. Selected routes draw bold; at-risk
+      // previews (charging branch shown before selection) draw thinner.
+      const selWidth = (w: number) => ['case', ['get', 'selected'], w, w * 0.45] as any;
+      const selOpacity = (o: number) => ['case', ['get', 'selected'], o, o * 0.6] as any;
+
       map.addLayer({
         id: 'layer-route-shortfall',
         type: 'line',
@@ -496,9 +537,9 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: {
           'line-color': '#64748B',
-          'line-width': 4,
+          'line-width': selWidth(4),
           'line-dasharray': [2, 2],
-          'line-opacity': 0.85,
+          'line-opacity': selOpacity(0.85),
         },
       });
 
@@ -507,14 +548,14 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
         type: 'line',
         source: 'route-reachable',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': '#1E40AF', 'line-width': 8, 'line-opacity': 0.9 },
+        paint: { 'line-color': '#1E40AF', 'line-width': selWidth(8), 'line-opacity': selOpacity(0.9) },
       });
       map.addLayer({
         id: 'layer-route-reachable',
         type: 'line',
         source: 'route-reachable',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': '#3B82F6', 'line-width': 5, 'line-opacity': 1.0 },
+        paint: { 'line-color': '#3B82F6', 'line-width': selWidth(5), 'line-opacity': selOpacity(1.0) },
       });
 
       map.addLayer({
@@ -522,14 +563,14 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
         type: 'line',
         source: 'route-continuation',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': '#166534', 'line-width': 7, 'line-opacity': 0.85 },
+        paint: { 'line-color': '#166534', 'line-width': selWidth(7), 'line-opacity': selOpacity(0.85) },
       });
       map.addLayer({
         id: 'layer-route-continuation',
         type: 'line',
         source: 'route-continuation',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': '#22C55E', 'line-width': 4.5, 'line-opacity': 0.95 },
+        paint: { 'line-color': '#22C55E', 'line-width': selWidth(4.5), 'line-opacity': selOpacity(0.95) },
       });
 
       map.addLayer({
@@ -537,14 +578,14 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
         type: 'line',
         source: 'route-detour',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': '#92400E', 'line-width': 8, 'line-opacity': 0.9 },
+        paint: { 'line-color': '#92400E', 'line-width': selWidth(8), 'line-opacity': selOpacity(0.9) },
       });
       map.addLayer({
         id: 'layer-route-detour',
         type: 'line',
         source: 'route-detour',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': '#F59E0B', 'line-width': 5, 'line-opacity': 1.0 },
+        paint: { 'line-color': '#F59E0B', 'line-width': selWidth(5), 'line-opacity': selOpacity(1.0) },
       });
 
       // Routes added above basemap; 3D vans render cleanly in isolated overlay canvas
@@ -682,11 +723,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
       }
 
       const el = labelMarker.getElement();
-      if (selectedAssetId && selectedAssetId !== assetId) {
-        el.style.display = 'none';
-      } else {
-        el.style.display = 'block';
-      }
+      el.style.display = 'block';
 
       const soc = (telemetry.battery?.state_of_charge_pct ?? 0).toFixed(0);
       const stateText = isCritical
@@ -780,39 +817,58 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
 
     const emptyGeoJSON = { type: 'FeatureCollection', features: [] };
 
-    const setLayerData = (sourceId: string, coordinates: [number, number][]) => {
+    const setLayerData = (
+      sourceId: string,
+      features: { coordinates: [number, number][]; selected: boolean }[],
+    ) => {
       const source = map.getSource(sourceId) as maplibregl.GeoJSONSource | undefined;
       if (!source) return;
 
-      if (!selectedAssetId || !coordinates || coordinates.length < 2) {
+      const geoFeatures = features
+        .filter((f) => f.coordinates && f.coordinates.length >= 2)
+        .map((f) => ({
+          type: 'Feature',
+          geometry: { type: 'LineString', coordinates: toMaplibreLine(f.coordinates) },
+          properties: { selected: f.selected },
+        }));
+
+      if (geoFeatures.length === 0) {
         source.setData(emptyGeoJSON as any);
         return;
       }
+      source.setData({ type: 'FeatureCollection', features: geoFeatures } as any);
+    };
 
-      const maplibreCoords = toMaplibreLine(coordinates);
-      source.setData({
-        type: 'FeatureCollection',
-        features: [
-          {
-            type: 'Feature',
-            geometry: { type: 'LineString', coordinates: maplibreCoords },
-            properties: {},
-          },
-        ],
-      } as any);
+    // Selected vehicle draws bold; at-risk vehicles preview their charging
+    // branch (thin) even before the operator selects them.
+    const layerFeatures = (segment: keyof RoutePolylines) => {
+      const features: { coordinates: [number, number][]; selected: boolean }[] = [];
+      if (selectedAssetId && polylines && polylines[segment]?.coordinates?.length >= 2) {
+        features.push({ coordinates: polylines[segment].coordinates as [number, number][], selected: true });
+      }
+      Object.entries(previewPolylines || {}).forEach(([assetId, preview]) => {
+        if (assetId === selectedAssetId) return;
+        const seg = preview[segment];
+        if (seg?.coordinates?.length >= 2) {
+          features.push({ coordinates: seg.coordinates as [number, number][], selected: false });
+        }
+      });
+      return features;
     };
 
     if (!selectedAssetId || !polylines) {
-      setLayerData('route-reachable', []);
-      setLayerData('route-shortfall', []);
-      setLayerData('route-detour', []);
-      setLayerData('route-continuation', []);
+      // No selection: still preview charging branches for at-risk vehicles.
+      setLayerData('route-reachable', layerFeatures('reachable'));
+      setLayerData('route-shortfall', layerFeatures('shortfall'));
+      setLayerData('route-detour', layerFeatures('detour'));
+      setLayerData('route-continuation', layerFeatures('continuation'));
       lastDetourKeyRef.current = '';
       if (detourAnimFrameRef.current) cancelAnimationFrame(detourAnimFrameRef.current);
       if (destDockMarkerRef.current) {
         destDockMarkerRef.current.remove();
         destDockMarkerRef.current = null;
       }
+      destLngLatRef.current = null;
       return;
     }
 
@@ -824,25 +880,28 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
     ];
     if (destCandidates.length > 0) {
       const destPt = sanitizeLatLng(destCandidates[destCandidates.length - 1][0], destCandidates[destCandidates.length - 1][1]);
-      if (destPt && !destDockMarkerRef.current) {
-        const dockEl = document.createElement('div');
-        dockEl.className = 'dest-dock-marker select-none';
-        dockEl.innerHTML = createDestinationDockHTML();
-        destDockMarkerRef.current = new maplibregl.Marker({ element: dockEl, anchor: 'bottom' })
-          .setLngLat([destPt[1], destPt[0]])
-          .addTo(map);
-      } else if (destPt && destDockMarkerRef.current) {
-        destDockMarkerRef.current.setLngLat([destPt[1], destPt[0]]);
+      if (destPt) {
+        destLngLatRef.current = [destPt[1], destPt[0]];
+        if (!destDockMarkerRef.current) {
+          const dockEl = document.createElement('div');
+          dockEl.className = 'dest-dock-marker select-none';
+          dockEl.innerHTML = createDestinationDockHTML();
+          destDockMarkerRef.current = new maplibregl.Marker({ element: dockEl, anchor: 'bottom' })
+            .setLngLat([destPt[1], destPt[0]])
+            .addTo(map);
+        } else {
+          destDockMarkerRef.current.setLngLat([destPt[1], destPt[0]]);
+        }
       }
     }
 
-    setLayerData('route-reachable', polylines.reachable?.coordinates || []);
-    setLayerData('route-shortfall', polylines.shortfall?.coordinates || []);
-    setLayerData('route-continuation', polylines.continuation?.coordinates || []);
+    setLayerData('route-reachable', layerFeatures('reachable'));
+    setLayerData('route-shortfall', layerFeatures('shortfall'));
+    setLayerData('route-continuation', layerFeatures('continuation'));
 
     const detourCoords = polylines.detour?.coordinates || [];
     if (detourCoords.length < 2) {
-      setLayerData('route-detour', []);
+      setLayerData('route-detour', layerFeatures('detour'));
       lastDetourKeyRef.current = '';
       return;
     }
@@ -883,7 +942,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
               {
                 type: 'Feature',
                 geometry: { type: 'LineString', coordinates: currentSlice },
-                properties: {},
+                properties: { selected: true },
               },
             ],
           } as any);
@@ -896,7 +955,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
 
       detourAnimFrameRef.current = requestAnimationFrame(animatePathGrowth);
     }
-  }, [selectedAssetId, polylines]);
+  }, [selectedAssetId, polylines, previewPolylines]);
 
   return (
     <div className="flex-1 relative h-full w-full bg-canvas">
