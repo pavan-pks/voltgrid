@@ -141,3 +141,13 @@ class TestAutopilotRunner:
         assert runner.on_telemetry("EV_044", payload) is None
         assert runner.on_telemetry("EV_044", payload) is None
         assert len(attempts) == 2  # cooldown only applies after a successful dispatch
+
+    def test_first_dispatch_works_from_a_fresh_monotonic_epoch(self, monkeypatch):
+        # Regression: time.monotonic() starts near 0 on freshly booted CI VMs;
+        # an asset that was never dispatched must not look "inside cooldown".
+        monkeypatch.setattr("backend.autopilot.time.monotonic", lambda: 3.0)
+        calls: list[AutopilotDecision] = []
+        runner = Autopilot(dispatch=lambda d: calls.append(d) or True, cooldown_sec=60.0)
+        payload = make_enriched(fleet_state="CRITICAL_RANGE", soc=10.0, remaining_km=20.0, effective_range_km=5.0)
+        assert runner.on_telemetry("EV_044", payload) is not None
+        assert len(calls) == 1
