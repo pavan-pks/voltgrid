@@ -17,7 +17,16 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
       - name: Run pytest (Kafka and OSRM mocked)
-        run: pytest -q
+        shell: bash
+        run: |
+          set -o pipefail
+          pytest -q --tb=short | tee pytest-output.txt
+      - name: Annotate pytest failures
+        if: failure()
+        shell: bash
+        run: |
+          grep -E '^(FAILED|ERROR)' pytest-output.txt | head -10 | while read -r line; do echo "::error::$line"; done
+          tail -30 pytest-output.txt | while read -r line; do echo "::notice::$line"; done
 
   frontend:
     name: Frontend tests and build

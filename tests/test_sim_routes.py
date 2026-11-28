@@ -144,7 +144,14 @@ class TestVehicleSimState:
     def test_next_mission_starts_from_delivery_spot(self):
         state = VehicleSimState(profile=VEHICLE_PROFILES["EV_041"])
         state._advance_route(1e9)
-        spot = (state.current_lat, state.current_lon)
+        spot = interpolate_along_route(
+            state.current_waypoints,
+            state.segment_lengths,
+            state.segment_idx,
+            state.segment_progress_km,
+        )[:2]
+        # Mirror the production tick: position is refreshed at the delivery end
+        state.current_lat, state.current_lon = spot
         dests = {wp for _, wp in DELIVERY_DESTINATIONS}
 
         state.step(1.0)  # chains the next mission from the delivery spot
