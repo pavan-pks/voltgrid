@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { Box, Crosshair, Layers, Users } from 'lucide-react';
 import { EVTelemetry, ChargingHub, RoutePolylines } from '../types/telemetry';
+import { sanitizeLatLng, toMaplibreLine } from '../lib/geo';
 
 interface BengaluruMap25DProps {
   fleet: Record<string, EVTelemetry>;
@@ -586,13 +587,15 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
 
     hubs.forEach((hub) => {
       if (hubMarkersRef.current[hub.hub_id]) return;
+      const hubPos = sanitizeLatLng(hub.latitude, hub.longitude);
+      if (!hubPos) return;
 
       const el = document.createElement('div');
       el.className = 'hub-marker select-none';
       el.innerHTML = createChargingStationHTML(hub.hub_id, hub.name, hub.available_ports, hub.max_power_kw);
 
       const marker = new maplibregl.Marker({ element: el, anchor: 'bottom' })
-        .setLngLat([hub.longitude, hub.latitude])
+        .setLngLat([hubPos[1], hubPos[0]])
         .addTo(map);
 
       hubMarkersRef.current[hub.hub_id] = marker;
@@ -606,11 +609,11 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
 
     Object.entries(fleet).forEach(([assetId, telemetry]) => {
       const loc = telemetry.location;
-      if (!loc || loc.latitude == null || loc.longitude == null) return;
+      const sanitized = loc ? sanitizeLatLng(loc.latitude, loc.longitude) : null;
+      if (!sanitized) return;
 
-      const targetLng = loc.longitude;
-      const targetLat = loc.latitude;
-      const targetBearing = loc.heading_deg || 0;
+      const [targetLat, targetLng] = sanitized;
+      const targetBearing = Number.isFinite(loc!.heading_deg) ? loc!.heading_deg || 0 : 0;
 
       const isSelected = selectedAssetId === assetId;
       const isCharging = telemetry.charging?.is_charging || telemetry.fleet_state === 'CHARGING';
@@ -719,9 +722,12 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
     if (!map || !selectedAssetId) return;
 
     const selectedVehicle = fleet[selectedAssetId];
-    if (selectedVehicle?.location?.latitude && selectedVehicle?.location?.longitude) {
+    const selectedLoc = selectedVehicle?.location
+      ? sanitizeLatLng(selectedVehicle.location.latitude, selectedVehicle.location.longitude)
+      : null;
+    if (selectedLoc) {
       map.flyTo({
-        center: [selectedVehicle.location.longitude, selectedVehicle.location.latitude],
+        center: [selectedLoc[1], selectedLoc[0]],
         zoom: droneMode ? 16.0 : 13.8,
         pitch: droneMode ? 62 : is25D ? 45 : 0,
         bearing: droneMode ? selectedVehicle.location.heading_deg || 0 : is25D ? -10 : 0,
@@ -778,7 +784,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
         return;
       }
 
-      const maplibreCoords = coordinates.map((pt) => [pt[1], pt[0]]);
+      const maplibreCoords = toMaplibreLine(coordinates);
       source.setData({
         type: 'FeatureCollection',
         features: [
@@ -812,15 +818,15 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
       ...(polylines.reachable?.coordinates || []),
     ];
     if (destCandidates.length > 0) {
-      const destPt = destCandidates[destCandidates.length - 1];
-      if (!destDockMarkerRef.current) {
+      const destPt = sanitizeLatLng(destCandidates[destCandidates.length - 1][0], destCandidates[destCandidates.length - 1][1]);
+      if (destPt && !destDockMarkerRef.current) {
         const dockEl = document.createElement('div');
         dockEl.className = 'dest-dock-marker select-none';
         dockEl.innerHTML = createDestinationDockHTML();
         destDockMarkerRef.current = new maplibregl.Marker({ element: dockEl, anchor: 'bottom' })
           .setLngLat([destPt[1], destPt[0]])
           .addTo(map);
-      } else {
+      } else if (destPt && destDockMarkerRef.current) {
         destDockMarkerRef.current.setLngLat([destPt[1], destPt[0]]);
       }
     }
@@ -843,7 +849,8 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
 
       const startTime = performance.now();
       const durationMs = 1100;
-      const maplibreDetour = detourCoords.map((pt) => [pt[1], pt[0]]);
+      const maplibreDetour = toMaplibreLine(detourCoords);
+      if (maplibreDetour.length < 2) return;
 
       const animatePathGrowth = (currentTime: number) => {
         const progress = Math.min(1.0, (currentTime - startTime) / durationMs);

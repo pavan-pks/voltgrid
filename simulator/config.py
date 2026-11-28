@@ -1,102 +1,63 @@
-"""Configuration, Bengaluru geospatial bounds, and charging hubs for VoltGrid simulator."""
+"""Configuration, Bengaluru geospatial bounds, and charging hubs for VoltGrid simulator.
+
+The canonical definitions live in ``voltgrid_common``; this module re-exports
+them so existing imports keep working and adds simulator-specific Kafka
+config builders.
+"""
 
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
-from dotenv import load_dotenv
-
-# Load .env from project root if present without overriding existing environment variables.
-_PROJECT_ROOT = Path(__file__).resolve().parent.parent
-load_dotenv(_PROJECT_ROOT / ".env", override=False)
-
-# Kafka connection and topic configuration
-KAFKA_BOOTSTRAP: str = os.getenv("KAFKA_BOOTSTRAP", "20.219.168.118:9093")
-KAFKA_SECURITY_PROTOCOL: str = "SASL_PLAINTEXT"
-KAFKA_SASL_MECHANISM: str = "SCRAM-SHA-512"
-KAFKA_USERNAME: str = os.getenv("KAFKA_USERNAME", "loner")
-KAFKA_PASSWORD: str = os.getenv("KAFKA_PASSWORD", "")
-
-KAFKA_RAW_TOPIC: str = os.getenv("KAFKA_RAW_TOPIC", "loner_ev_telemetry")
-KAFKA_ENRICHED_TOPIC: str = os.getenv("KAFKA_ENRICHED_TOPIC", "loner_ev_enriched")
-KAFKA_ALERTS_TOPIC: str = os.getenv("KAFKA_ALERTS_TOPIC", "loner_ev_alerts")
-KAFKA_COMMANDS_TOPIC: str = os.getenv("KAFKA_COMMANDS_TOPIC", "loner_ev_commands")
-
-TICK_INTERVAL_SEC: float = float(os.getenv("TICK_INTERVAL_SEC", "1.0"))
-
-# Bengaluru operational bounding box
-BLR_LAT_MIN: float = 12.80
-BLR_LAT_MAX: float = 13.20
-BLR_LON_MIN: float = 77.45
-BLR_LON_MAX: float = 77.80
-
-BLR_BBOX: dict[str, float] = {
-    "lat_min": BLR_LAT_MIN,
-    "lat_max": BLR_LAT_MAX,
-    "lon_min": BLR_LON_MIN,
-    "lon_max": BLR_LON_MAX,
-}
-
-
-@dataclass(frozen=True)
-class ChargingHub:
-    """Represents a DC fast-charging hub in Bengaluru."""
-
-    hub_id: str
-    name: str
-    latitude: float
-    longitude: float
-    max_power_kw: float
-    available_ports: int
-
-
-CHARGING_HUBS: tuple[ChargingHub, ...] = (
-    ChargingHub(
-        hub_id="HUB_01",
-        name="Hub 01 - Indiranagar 100ft Rd",
-        latitude=12.9718,
-        longitude=77.6412,
-        max_power_kw=60.0,
-        available_ports=3,
-    ),
-    ChargingHub(
-        hub_id="HUB_02",
-        name="Hub 02 - Koramangala 80ft Rd",
-        latitude=12.9352,
-        longitude=77.6245,
-        max_power_kw=50.0,
-        available_ports=2,
-    ),
-    ChargingHub(
-        hub_id="HUB_03",
-        name="Hub 03 - Hebbal Outer Ring Rd",
-        latitude=13.0358,
-        longitude=77.5970,
-        max_power_kw=60.0,
-        available_ports=4,
-    ),
-    ChargingHub(
-        hub_id="HUB_04",
-        name="Hub 04 - Electronic City Phase 1",
-        latitude=12.8452,
-        longitude=77.6602,
-        max_power_kw=50.0,
-        available_ports=2,
-    ),
+from voltgrid_common import (
+    BLR_BBOX,
+    BLR_LAT_MAX,
+    BLR_LAT_MIN,
+    BLR_LON_MAX,
+    BLR_LON_MIN,
+    CHARGING_HUBS,
+    CHARGING_HUBS_BY_ID,
+    KAFKA_BOOTSTRAP,
+    KAFKA_COMMANDS_TOPIC,
+    KAFKA_ENRICHED_TOPIC,
+    KAFKA_ALERTS_TOPIC,
+    KAFKA_RAW_TOPIC,
+    KAFKA_SASL_MECHANISM,
+    KAFKA_SECURITY_PROTOCOL,
+    KAFKA_USERNAME,
+    ChargingHub,
+    get_sasl_config,
+    is_within_bengaluru,
+    require_loner_prefix,
 )
 
-CHARGING_HUBS_BY_ID: dict[str, ChargingHub] = {hub.hub_id: hub for hub in CHARGING_HUBS}
+__all__ = [
+    "BLR_BBOX",
+    "BLR_LAT_MAX",
+    "BLR_LAT_MIN",
+    "BLR_LON_MAX",
+    "BLR_LON_MIN",
+    "CHARGING_HUBS",
+    "CHARGING_HUBS_BY_ID",
+    "KAFKA_ALERTS_TOPIC",
+    "KAFKA_BOOTSTRAP",
+    "KAFKA_COMMANDS_TOPIC",
+    "KAFKA_ENRICHED_TOPIC",
+    "KAFKA_RAW_TOPIC",
+    "KAFKA_SASL_MECHANISM",
+    "KAFKA_SECURITY_PROTOCOL",
+    "KAFKA_USERNAME",
+    "TICK_INTERVAL_SEC",
+    "ChargingHub",
+    "get_kafka_consumer_config",
+    "get_kafka_producer_config",
+    "is_within_bengaluru",
+]
 
+KAFKA_PASSWORD: str = os.getenv("KAFKA_PASSWORD", "")
 
-def is_within_bengaluru(latitude: float, longitude: float) -> bool:
-    """Return True if coordinates fall within the configured Bengaluru bounding box."""
-    return (
-        BLR_LAT_MIN <= latitude <= BLR_LAT_MAX
-        and BLR_LON_MIN <= longitude <= BLR_LON_MAX
-    )
+TICK_INTERVAL_SEC: float = float(os.getenv("TICK_INTERVAL_SEC", "1.0"))
 
 
 def get_kafka_producer_config(client_id: str = "loner_voltgrid_sim") -> dict[str, Any]:
@@ -106,17 +67,10 @@ def get_kafka_producer_config(client_id: str = "loner_voltgrid_sim") -> dict[str
         raise RuntimeError(
             "KAFKA_PASSWORD is not set. Set it in .env or environment variables before connecting to Kafka."
         )
-    if not KAFKA_RAW_TOPIC.startswith("loner_"):
-        raise ValueError(
-            f"KAFKA_RAW_TOPIC must use the 'loner_' prefix, got '{KAFKA_RAW_TOPIC}'."
-        )
+    require_loner_prefix(KAFKA_RAW_TOPIC, kind="KAFKA_RAW_TOPIC")
     return {
-        "bootstrap.servers": KAFKA_BOOTSTRAP,
-        "security.protocol": KAFKA_SECURITY_PROTOCOL,
-        "sasl.mechanism": KAFKA_SASL_MECHANISM,
-        "sasl.username": KAFKA_USERNAME,
+        **get_sasl_config(client_id),
         "sasl.password": password,
-        "client.id": client_id,
         "acks": "all",
         "linger.ms": 20,
     }
@@ -132,18 +86,11 @@ def get_kafka_consumer_config(
         raise RuntimeError(
             "KAFKA_PASSWORD is not set. Set it in .env or environment variables before connecting to Kafka."
         )
-    if not group_id.startswith("loner_"):
-        raise ValueError(
-            f"Consumer group.id must use the 'loner_' prefix, got '{group_id}'."
-        )
+    require_loner_prefix(group_id, kind="Consumer group.id")
     return {
-        "bootstrap.servers": KAFKA_BOOTSTRAP,
-        "security.protocol": KAFKA_SECURITY_PROTOCOL,
-        "sasl.mechanism": KAFKA_SASL_MECHANISM,
-        "sasl.username": KAFKA_USERNAME,
+        **get_sasl_config(client_id),
         "sasl.password": password,
         "group.id": group_id,
-        "client.id": client_id,
         "auto.offset.reset": "latest",
         "enable.auto.commit": True,
     }

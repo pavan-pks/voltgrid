@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -15,17 +16,18 @@ from pydantic import BaseModel, Field
 
 from backend.charger_router import (
     CHARGING_HUBS,
+    CHARGING_HUBS_BY_ID,
     build_split_polylines,
     score_hubs_for_vehicle,
 )
 from backend.kafka_consumer import (
-    active_alerts,
-    alerts_history,
-    fleet_state,
+    clear_active_alerts,
+    get_alerts_snapshot,
+    get_fleet_snapshot,
     start_consumer_thread,
     stop_consumer_thread,
 )
-from backend.kafka_producer import dispatch_reroute, dispatch_reset_demo
+from backend.kafka_producer import dispatch_clear_alert, dispatch_reset_demo, dispatch_reroute
 from backend.ws_manager import ws_manager
 from simulator.routes_blr import VEHICLE_PROFILES
 
@@ -34,6 +36,8 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] [VoltGridBackend] %(message)s",
 )
 logger = logging.getLogger("voltgrid.backend")
+
+DEFAULT_BATTERY_CAPACITY_KWH: float = 40.5
 
 
 @asynccontextmanager
@@ -48,6 +52,11 @@ async def lifespan(app: FastAPI):
     logger.info("VoltGrid backend stopped.")
 
 
+def _parse_cors_origins() -> List[str]:
+    raw = os.getenv("CORS_ALLOW_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
+    return [origin.strip() for origin in raw.split(",") if origin.strip()]
+
+
 app = FastAPI(
     title="VoltGrid Operations & Dispatch API",
     version="1.0.0",
@@ -56,8 +65,8 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=_parse_cors_origins(),
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -69,6 +78,13 @@ class RerouteRequest(BaseModel):
     reason: Optional[str] = Field("Operator approved charger reroute", description="Dispatch rationale")
 
 
+class ClearAlertRequest(BaseModel):
+    asset_id: str = Field(..., description="Vehicle asset identifier whose alert should be cleared")
+    alert_type: Optional[str] = Field(
+        None, description="Optional alert type filter, e.g. RANGE_DEFICIT or THERMAL_SURGE"
+    )
+
+
 @app.get("/health")
 def get_health() -> Dict[str, str]:
     """Health check endpoint."""
@@ -78,9 +94,10 @@ def get_health() -> Dict[str, str]:
 @app.get("/api/fleet")
 def get_fleet() -> Dict[str, Any]:
     """Return all latest vehicle telemetry records in the fleet."""
+    fleet = get_fleet_snapshot()
     return {
-        "count": len(fleet_state),
-        "fleet": list(fleet_state.values()),
+        "count": len(fleet),
+        "fleet": fleet,
     }
 
 
@@ -93,7 +110,7 @@ def get_vehicle_detail(asset_id: str, hub_id: Optional[str] = None) -> Dict[str,
         raise HTTPException(status_code=404, detail=f"Vehicle asset '{asset_id}' not found in fleet profiles.")
 
     # Get latest live telemetry or default to baseline profile
-    telemetry = fleet_state.get(asset_id)
+    telemetry = next((t for t in get_fleet_snapshot() if t.get("asset_id") == asset_id), None)
     if telemetry is None:
         start_wp = profile.waypoints[0]
         telemetry = {
@@ -137,6 +154,9 @@ def get_vehicle_detail(asset_id: str, hub_id: Optional[str] = None) -> Dict[str,
     soc = float(telemetry.get("battery", {}).get("state_of_charge_pct", 25.0))
     soh = float(telemetry.get("battery", {}).get("state_of_health_pct", 95.0))
     wh_per_km = float(telemetry.get("wh_per_km_rolling", 145.0))
+    battery_capacity_kwh = float(
+        telemetry.get("battery_capacity_kwh", profile.battery_capacity_kwh or DEFAULT_BATTERY_CAPACITY_KWH)
+    )
     corridor_dest = profile.waypoints[-1] if profile.waypoints else None
 
     # Rank charging hubs with Mathematical MCDA Optimization
@@ -148,6 +168,7 @@ def get_vehicle_detail(asset_id: str, hub_id: Optional[str] = None) -> Dict[str,
         current_soh_pct=soh,
         wh_per_km=wh_per_km,
         corridor_dest=corridor_dest,
+        battery_capacity_kwh=battery_capacity_kwh,
     )
     recommended_hub = (
         next((h for h in scored_hubs if h["hub_id"] == hub_id.upper().strip()), None)
@@ -197,21 +218,53 @@ def get_hubs() -> Dict[str, Any]:
 @app.get("/api/alerts")
 def get_alerts() -> Dict[str, Any]:
     """Return active alerts and alerts history."""
+    active, history = get_alerts_snapshot()
     return {
-        "active_count": len(active_alerts),
-        "active_alerts": list(active_alerts.values()),
-        "history": list(alerts_history),
+        "active_count": len(active),
+        "active_alerts": active,
+        "history": history,
+    }
+
+
+@app.post("/api/alerts/clear")
+def post_clear_alert(payload: ClearAlertRequest) -> Dict[str, Any]:
+    """Clear active alert(s) for an asset and publish a CLEAR_ALERT command to Kafka."""
+    asset_id = payload.asset_id.upper().strip()
+    if asset_id not in VEHICLE_PROFILES:
+        raise HTTPException(status_code=404, detail=f"Vehicle asset '{asset_id}' not found in fleet profiles.")
+
+    alert_type = payload.alert_type.upper().strip() if payload.alert_type else None
+    if alert_type is not None and alert_type not in ("RANGE_DEFICIT", "THERMAL_SURGE", "GENERAL"):
+        raise HTTPException(status_code=422, detail=f"Unknown alert_type '{payload.alert_type}'.")
+
+    cleared = clear_active_alerts(asset_id=asset_id, alert_type=alert_type)
+    published, cmd = dispatch_clear_alert(asset_id=asset_id, alert_type=alert_type)
+    return {
+        "status": "dispatched" if published else "cleared_locally",
+        "cleared": cleared,
+        "command": cmd,
+        "command_published": published,
     }
 
 
 @app.post("/api/reroute")
 def post_reroute(payload: RerouteRequest) -> Dict[str, Any]:
     """Dispatch operator-approved REROUTE_TO_CHARGER command to Kafka."""
-    cmd = dispatch_reroute(
-        asset_id=payload.asset_id,
-        target_hub_id=payload.target_hub_id,
+    asset_id = payload.asset_id.upper().strip()
+    if asset_id not in VEHICLE_PROFILES:
+        raise HTTPException(status_code=404, detail=f"Vehicle asset '{asset_id}' not found in fleet profiles.")
+
+    target_hub_id = payload.target_hub_id.upper().strip()
+    if target_hub_id not in CHARGING_HUBS_BY_ID:
+        raise HTTPException(status_code=404, detail=f"Charging hub '{payload.target_hub_id}' not found.")
+
+    published, cmd = dispatch_reroute(
+        asset_id=asset_id,
+        target_hub_id=target_hub_id,
         reason=payload.reason or "Operator approved charger reroute",
     )
+    if not published:
+        raise HTTPException(status_code=503, detail="Failed to publish REROUTE_TO_CHARGER command to Kafka.")
     return {
         "status": "dispatched",
         "command": cmd,
@@ -221,7 +274,9 @@ def post_reroute(payload: RerouteRequest) -> Dict[str, Any]:
 @app.post("/api/reset")
 def post_reset() -> Dict[str, Any]:
     """Dispatch RESET_DEMO command to Kafka."""
-    cmd = dispatch_reset_demo()
+    published, cmd = dispatch_reset_demo()
+    if not published:
+        raise HTTPException(status_code=503, detail="Failed to publish RESET_DEMO command to Kafka.")
     return {
         "status": "dispatched",
         "command": cmd,
@@ -234,10 +289,11 @@ async def websocket_fleet(websocket: WebSocket) -> None:
     await ws_manager.connect(websocket)
     try:
         # Send initial snapshot immediately upon connection
+        active_alerts, _history = get_alerts_snapshot()
         snapshot = {
             "type": "snapshot",
-            "fleet": list(fleet_state.values()),
-            "active_alerts": list(active_alerts.values()),
+            "fleet": get_fleet_snapshot(),
+            "active_alerts": active_alerts,
             "hubs": [
                 {
                     "hub_id": h.hub_id,
@@ -269,4 +325,3 @@ async def websocket_fleet(websocket: WebSocket) -> None:
 _FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 if _FRONTEND_DIST.exists():
     app.mount("/", StaticFiles(directory=str(_FRONTEND_DIST), html=True), name="frontend")
-

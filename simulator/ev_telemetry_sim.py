@@ -56,6 +56,15 @@ logger = logging.getLogger("voltgrid.simulator")
 VehicleMode = Literal["DRIVING", "REROUTING", "CHARGING", "RESUMED"]
 
 
+def _stable_asset_phase(asset_id: str) -> int:
+    """Deterministic per-asset phase offset (0..6) for the speed wave.
+
+    Unlike ``hash()``, this is stable across processes so simulator runs are
+    reproducible regardless of PYTHONHASHSEED.
+    """
+    return sum(ord(ch) for ch in asset_id) % 7
+
+
 @dataclass
 class VehicleSimState:
     """Mutable per-vehicle state machine updated at 1 Hz."""
@@ -225,7 +234,7 @@ class VehicleSimState:
             self.is_charging = False
             self.charging_power_kw = 0.0
 
-            speed_wave = math.sin(self.tick_count * 0.25 + hash(self.profile.asset_id) % 7)
+            speed_wave = math.sin(self.tick_count * 0.25 + _stable_asset_phase(self.profile.asset_id))
             speed_kmh = round(max(14.0, self.profile.base_speed_kmh + 4.5 * speed_wave), 2)
 
             # Consistent 6x simulation pacing across DRIVING, REROUTING, and RESUMED states
@@ -323,8 +332,27 @@ class VehicleSimState:
         if not self.segment_lengths:
             return
         remaining = distance_km
+        zero_len_skips = 0
+        max_zero_len_skips = 2 * len(self.segment_lengths) + 2
         while remaining > 0.0:
             seg_len = self.segment_lengths[self.segment_idx]
+            if seg_len <= 0.0:
+                # Skip degenerate (zero-length) segments so the loop cannot spin forever.
+                zero_len_skips += 1
+                if zero_len_skips > max_zero_len_skips:
+                    logger.warning(
+                        "[%s] Route contains only zero-length segments; aborting advance.",
+                        self.profile.asset_id,
+                    )
+                    return
+                self.segment_idx += 1
+                self.segment_progress_km = 0.0
+                if self.segment_idx >= len(self.segment_lengths):
+                    if self.mode == "REROUTING":
+                        return
+                    self.segment_idx = 0
+                continue
+            zero_len_skips = 0
             if self.segment_progress_km + remaining < seg_len:
                 self.segment_progress_km += remaining
                 remaining = 0.0
@@ -351,10 +379,16 @@ def _delivery_callback(err: Any, msg: Any) -> None:
 class CommandListenerThread(threading.Thread):
     """Background consumer thread listening to loner_ev_commands for dispatcher actions."""
 
-    def __init__(self, fleet_states: dict[str, VehicleSimState], stop_event: threading.Event) -> None:
+    def __init__(
+        self,
+        fleet_states: dict[str, VehicleSimState],
+        stop_event: threading.Event,
+        fleet_lock: threading.RLock,
+    ) -> None:
         super().__init__(daemon=True, name="CommandListenerThread")
         self.fleet_states = fleet_states
         self.stop_event = stop_event
+        self.fleet_lock = fleet_lock
 
     def run(self) -> None:
         try:
@@ -380,10 +414,12 @@ class CommandListenerThread(threading.Thread):
 
                     if cmd_type == "REROUTE_TO_CHARGER" and asset_id in self.fleet_states:
                         hub_id = payload.get("target_hub_id", "HUB_04")
-                        self.fleet_states[asset_id].reroute_to_hub(hub_id)
+                        with self.fleet_lock:
+                            self.fleet_states[asset_id].reroute_to_hub(hub_id)
                     elif cmd_type == "RESET_DEMO":
-                        for state in self.fleet_states.values():
-                            state.reset_to_profile()
+                        with self.fleet_lock:
+                            for state in self.fleet_states.values():
+                                state.reset_to_profile()
                 except Exception as parse_err:
                     logger.warning("Failed parsing command payload: %s", parse_err)
         finally:
@@ -400,6 +436,7 @@ def run_simulator(
 ) -> None:
     """Run the 1 Hz fleet telemetry loop."""
     stop_event = threading.Event()
+    fleet_lock = threading.RLock()
 
     def _handle_signal(signum: int, _frame: Any) -> None:
         logger.info("Received signal %s; shutting down simulator...", signum)
@@ -421,7 +458,7 @@ def run_simulator(
             logger.info("Connected Kafka producer for topic '%s'", topic)
 
             # Start background command listener
-            listener = CommandListenerThread(fleet_states, stop_event)
+            listener = CommandListenerThread(fleet_states, stop_event, fleet_lock)
             listener.start()
         except Exception as exc:
             logger.warning("Failed initializing Kafka: %s. Falling back to dry-run.", exc)
@@ -442,13 +479,17 @@ def run_simulator(
             if demo:
                 if tick == 8:
                     logger.info(">>> [DEMO ACT 2] Triggering auto-reroute for EV_044 (Range Deficit) -> HUB_04 (E-City Phase 1)")
-                    fleet_states["EV_044"].reroute_to_hub("HUB_04")
+                    with fleet_lock:
+                        fleet_states["EV_044"].reroute_to_hub("HUB_04")
                 elif tick == 12:
                     logger.info(">>> [DEMO ACT 2] Triggering auto-reroute for EV_042 (Thermal Stress) -> HUB_01 (Indiranagar)")
-                    fleet_states["EV_042"].reroute_to_hub("HUB_01")
+                    with fleet_lock:
+                        fleet_states["EV_042"].reroute_to_hub("HUB_01")
 
-            for state in fleet_states.values():
-                event = state.step(interval_sec)
+            with fleet_lock:
+                tick_events = [(state, state.step(interval_sec)) for state in fleet_states.values()]
+
+            for state, event in tick_events:
                 payload_bytes = json.dumps(event, separators=(",", ":")).encode("utf-8")
 
                 if dry_run:

@@ -16,7 +16,7 @@ from confluent_kafka import Consumer, Producer, TopicPartition
 BOOTSTRAP = os.getenv("KAFKA_BOOTSTRAP", "20.219.168.118:9093")
 USERNAME = os.getenv("KAFKA_USERNAME", "loner")
 PASSWORD = os.getenv("KAFKA_PASSWORD", "")
-RAW_TOPIC = os.getenv("KAFKA_RAW_TOPIC", "loner_ev")
+RAW_TOPIC = os.getenv("KAFKA_RAW_TOPIC", "loner_ev_telemetry")
 ENRICHED_TOPIC = os.getenv("KAFKA_ENRICHED_TOPIC", "loner_ev_enriched")
 
 COMMON_CFG = {
@@ -41,14 +41,17 @@ def run_e2e_verification() -> bool:
         "auto.offset.reset": "latest",
     })
 
-    # Query latest offsets on partitions 0 and 1
-    p0 = TopicPartition(ENRICHED_TOPIC, 0)
-    p1 = TopicPartition(ENRICHED_TOPIC, 1)
-    _, h0 = consumer.get_watermark_offsets(p0, timeout=5.0)
-    _, h1 = consumer.get_watermark_offsets(p1, timeout=5.0)
-    p0.offset = h0
-    p1.offset = h1
-    consumer.assign([p0, p1])
+    # Query latest offsets on every partition of the enriched topic
+    metadata = consumer.list_topics(topic=ENRICHED_TOPIC, timeout=5.0)
+    topic_meta = metadata.topics.get(ENRICHED_TOPIC)
+    partition_ids = sorted(topic_meta.partitions.keys()) if topic_meta else [0]
+    assignments = []
+    for pid in partition_ids:
+        tp = TopicPartition(ENRICHED_TOPIC, pid)
+        _, high = consumer.get_watermark_offsets(tp, timeout=5.0)
+        tp.offset = high
+        assignments.append(tp)
+    consumer.assign(assignments)
 
     # 2. Produce raw telemetry event
     producer = Producer(COMMON_CFG)

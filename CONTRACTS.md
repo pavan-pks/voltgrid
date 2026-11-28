@@ -11,7 +11,7 @@
 - `loner_ev_telemetry` (or active `loner_*` raw telemetry stream): Raw 1 Hz `ev_battery_telemetry` events.
 - `loner_ev_enriched`: Enriched 1 Hz telemetry with computed power, coolant delta, usable energy, rolling `Wh/km`, effective range, reachable ratio, and `fleet_state`.
 - `loner_ev_alerts`: Proactive `WATCH` and `CRITICAL` events (`RANGE_DEFICIT`, `THERMAL_SURGE`) with human-readable summaries.
-- `loner_ev_commands`: Dispatcher commands (`REROUTE_TO_CHARGER`, `CLEAR_ALERT`, `RESET_DEMO`) published by the backend.
+- `loner_ev_commands`: Dispatcher commands (`REROUTE_TO_CHARGER`, `CLEAR_ALERT`, `RESET_DEMO`) published by the backend. `CLEAR_ALERT` carries `asset_id` and an optional `alert_type` filter; the backend also clears the matching alert from its active store when the command is issued, and automatically clears alerts whose telemetry condition has recovered.
 
 ## Raw Telemetry Schema (`ev_battery_telemetry`, v1.0)
 - `schema_version`: `"1.0"`
