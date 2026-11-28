@@ -102,6 +102,11 @@ def decide_action(asset_id: str, enriched: dict[str, Any]) -> Optional[Autopilot
     if remaining_route_km <= 0.5:
         return None
 
+    # Already parked at a hub with a full-ish pack: a reroute can add no charge
+    # and would only rebuild the route. Let the vehicle finish its business.
+    if soc >= 78.0 and nearest_hub_distance_km(lat, lon) <= 0.5:
+        return None
+
     temp_max_c = float(battery.get("battery_temp_max_c") or 0.0)
     coolant_delta_c = float(enriched.get("coolant_delta_c") or 0.0)
     thermal_issue = temp_max_c >= 42.0 or coolant_delta_c >= 5.5
@@ -144,7 +149,7 @@ def decide_action(asset_id: str, enriched: dict[str, Any]) -> Optional[Autopilot
 
     can_finish_safely = (
         projected_arrival_soc >= reserve_pct
-        and (projected_arrival_soc - escape_soc_pct) >= 5.0
+        and (projected_arrival_soc - escape_soc_pct) >= POST_DELIVERY_ESCAPE_FLOOR_PCT
         and effective_range_km >= remaining_route_km
     )
 
@@ -154,7 +159,7 @@ def decide_action(asset_id: str, enriched: dict[str, Any]) -> Optional[Autopilot
     # Autopilot only intervenes to prevent a dead-battery / stranding situation.
     needs_charge = (
         projected_arrival_soc < reserve_pct
-        or (projected_arrival_soc - escape_soc_pct) < 5.0
+        or (projected_arrival_soc - escape_soc_pct) < POST_DELIVERY_ESCAPE_FLOOR_PCT
         or effective_range_km + 0.5 < remaining_route_km
         or fleet_state == "CRITICAL_RANGE"
     )
@@ -182,13 +187,19 @@ def decide_action(asset_id: str, enriched: dict[str, Any]) -> Optional[Autopilot
                 f"Range deficit: {effective_range_km:.0f} km range for {remaining_route_km:.0f} km "
                 f"(proj {projected_arrival_soc:.0f}% < {reserve_pct:.0f}% reserve) -> {best['name']}"
             )
-        else:
+        elif projected_arrival_soc < reserve_pct:
             reason = (
                 f"Low battery ({soc:.0f}% SoC, proj {projected_arrival_soc:.0f}% at dock < {reserve_pct:.0f}%): "
                 f"en-route charge at {best['name']}"
             )
+        else:
+            reason = (
+                f"Low battery ({soc:.0f}% SoC, post-delivery escape margin "
+                f"{projected_arrival_soc - escape_soc_pct:.0f}% < {POST_DELIVERY_ESCAPE_FLOOR_PCT:.0f}%): "
+                f"en-route charge at {best['name']}"
+            )
     else:
-        # Emergency limp fallback: pick closest hub by distance if none meets 5% floor
+        # Emergency limp fallback: pick closest hub by distance if none meets the escape floor
         best = min(scored, key=lambda h: h.get("distance_km", 0.0))
         reason = (
             f"Zero-margin emergency ({soc:.0f}% SoC): "

@@ -164,3 +164,43 @@ class TestChargeBranchConditional:
     def test_hub_preview_forces_charge_branch(self):
         polys = self._detail(_telemetry("EV_041", 12.950, 77.610, remaining_km=4.0), query="?hub_id=HUB_02")
         assert len(polys["detour"]["coordinates"]) >= 2
+
+
+class TestChargingLegPathSource:
+    def setup_method(self) -> None:
+        live_routes.clear_routes()
+
+    def teardown_method(self) -> None:
+        live_routes.clear_routes()
+
+    def test_rerouting_path_follows_live_route_not_re_solved_osrm(self):
+        """The drawn charging leg must be the route the van is driving, not a
+        fresh origin-based solve that wobbles as the van moves."""
+        driven = [(12.950, 77.610), (12.955, 77.620), (12.960, 77.635), (12.965, 77.650)]
+        live_routes.set_route("EV_041", driven, dest=(12.965, 77.650), target_hub_id="HUB_02")
+        t = _telemetry("EV_041", 12.950, 77.610)
+        t["fleet_state"] = "REROUTING"
+        divergent = [(12.95, 77.61), (12.80, 77.50)]  # what a fresh solve could return
+
+        with (
+            mock.patch("backend.main.get_fleet_snapshot", return_value=[t]),
+            mock.patch("backend.charger_router.get_osrm_street_route", return_value=divergent),
+        ):
+            polys = client.get("/api/fleet/EV_041").json()["polylines"]
+
+        assert polys["detour"]["coordinates"] == [[12.950, 77.610], [12.955, 77.620], [12.960, 77.635], [12.965, 77.650]]
+        assert polys["reachable"]["coordinates"] == []
+        assert polys["shortfall"]["coordinates"] == []
+
+    def test_unknown_hub_on_charging_leg_never_fabricates_one(self):
+        live_routes.set_route("EV_041", [(12.950, 77.610), (12.965, 77.650)], dest=(12.965, 77.650))
+        t = _telemetry("EV_041", 12.950, 77.610)
+        t["fleet_state"] = "REROUTING"
+
+        with mock.patch("backend.main.get_fleet_snapshot", return_value=[t]):
+            body = client.get("/api/fleet/EV_041").json()
+
+        assert body["target_hub_id"] is None
+        assert body["polylines"]["continuation"]["coordinates"] == []
+        # The driven path still shows, sourced from the live route.
+        assert len(body["polylines"]["detour"]["coordinates"]) >= 2

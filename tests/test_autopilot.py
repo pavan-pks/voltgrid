@@ -58,6 +58,16 @@ class TestDecideAction:
         assert decide_action("EV_041", make_enriched(fleet_state="CHARGING", is_charging=True)) is None
         assert decide_action("EV_041", make_enriched(fleet_state="ON_ROUTE", is_charging=True)) is None
 
+    def test_no_action_when_parked_at_hub_with_full_pack(self, monkeypatch):
+        # Just charged at a hub (pack >= 78%): dispatching to the same hub adds
+        # nothing and would only rebuild the route.
+        monkeypatch.setattr(ap, "nearest_hub_distance_km", lambda lat, lon: 0.2)
+        e = make_enriched(soc=82.0, remaining_km=40.0, effective_range_km=30.0)
+        e["projected_arrival_soc_pct"] = 5.0  # trip still infeasible...
+        assert decide_action("EV_041", e) is None  # ...but charging cannot add more
+        monkeypatch.setattr(ap, "nearest_hub_distance_km", lambda lat, lon: 3.0)
+        assert decide_action("EV_041", e) is not None  # en route, away from hubs -> act
+
     def test_range_deficit_picks_best_hub(self):
         decision = decide_action(
             "EV_044",
@@ -78,6 +88,27 @@ class TestDecideAction:
         # At 22% SoC with 3 km left, projected arrival is ~20.5% (>= 15% reserve), so finish first
         decision = decide_action("EV_043", make_enriched(fleet_state="WATCH", soc=22.0, remaining_km=3.0))
         assert decision is None
+
+    def test_escape_floor_dispatches_when_post_delivery_margin_thin(self, monkeypatch):
+        from backend import live_routes
+
+        live_routes.clear_routes()
+        live_routes.set_route(
+            "EV_041", [(12.95, 77.61), (12.96, 77.63)], dest=(12.96, 77.63), target_hub_id=None
+        )
+        monkeypatch.setattr(ap, "nearest_hub_distance_km", lambda lat, lon: 30.0)
+        try:
+            # Escape to the nearest hub from the dock costs ~11% SoC.
+            e = make_enriched()
+            e["projected_arrival_soc_pct"] = 18.5  # above 15% reserve...
+            decision = decide_action("EV_041", e)  # ...but only 7.4% escape margin (< 8%)
+            assert decision is not None
+            assert "escape margin" in decision.reason
+
+            e["projected_arrival_soc_pct"] = 20.0  # 8.9% escape margin -> finish first
+            assert decide_action("EV_041", e) is None
+        finally:
+            live_routes.clear_routes()
 
     def test_thermal_critical_picks_nearest_hub(self):
         decision = decide_action(

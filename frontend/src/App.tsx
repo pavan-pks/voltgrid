@@ -57,6 +57,10 @@ export const App: React.FC = () => {
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimeoutRef = useRef<number | null>(null);
   const selectedAssetIdRef = useRef<string | null>(null);
+  // A hub the operator is manually previewing. Auto-refreshes keep showing it
+  // (instead of yanking the view back to the auto plan) until the operator
+  // dispatches, switches vehicle, or the van actually starts a charging leg.
+  const previewHubRef = useRef<string | null>(null);
   const fleetStateRef = useRef<Record<string, string | undefined>>({});
 
   // Keep refs in sync with state so the long-lived WebSocket handler can read
@@ -119,6 +123,7 @@ export const App: React.FC = () => {
 
   const handleSelectVehicle = useCallback(
     (assetId: string | null) => {
+      previewHubRef.current = null;
       setSelectedAssetId(assetId);
       // On small screens the roster overlays the map; close it when diving into
       // a vehicle so the map + inspector stay visible.
@@ -165,7 +170,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (!selectedAssetId) return;
     const id = window.setInterval(() => {
-      fetchVehicleDetail(selectedAssetId);
+      fetchVehicleDetail(selectedAssetId, previewHubRef.current ?? undefined);
     }, 3000);
     return () => window.clearInterval(id);
   }, [selectedAssetId, fetchVehicleDetail]);
@@ -214,16 +219,20 @@ export const App: React.FC = () => {
             setFleet((prev) => {
               const prevRem = prev[assetId]?.location?.remaining_route_km ?? 0;
               const nextRem = data.location?.remaining_route_km ?? 0;
-              routeJumped = nextRem - prevRem > 1.5;
+              routeJumped = Math.abs(nextRem - prevRem) > 1.5;
               return {
                 ...prev,
                 [assetId]: data,
               };
             });
+            // An active charging leg takes over the display from any manual preview.
+            if (data.fleet_state === 'REROUTING' || data.fleet_state === 'CHARGING') {
+              previewHubRef.current = null;
+            }
             // Refresh geometry immediately on state transition OR new chained route
             if (previousState !== data.fleet_state || routeJumped) {
               if (assetId === selectedAssetIdRef.current) {
-                fetchVehicleDetail(assetId);
+                fetchVehicleDetail(assetId, previewHubRef.current ?? undefined);
               }
               // Mirror the charging branch on the map for at-risk vehicles
               if (isAtRiskState(data.fleet_state)) {
@@ -302,6 +311,8 @@ export const App: React.FC = () => {
         throw new Error(`Reroute request failed: ${res.statusText}`);
       }
 
+      // The dispatched leg is now the active path — drop any hub preview.
+      previewHubRef.current = null;
       await fetchVehicleDetail(assetId);
     } catch (err) {
       console.error('Failed to dispatch reroute:', err);
@@ -411,6 +422,7 @@ export const App: React.FC = () => {
                 onApproveReroute={handleApproveReroute}
                 onPreviewHub={(hubId) => {
                   if (selectedAssetId) {
+                    previewHubRef.current = hubId;
                     fetchVehicleDetail(selectedAssetId, hubId);
                   }
                 }}

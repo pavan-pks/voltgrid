@@ -5,6 +5,7 @@ import threading
 import pytest
 
 from condense_pipeline.transform_enrichment import normalize_ev_payload
+from simulator.config import CHARGING_HUBS_BY_ID
 from simulator.ev_telemetry_sim import VehicleSimState, _stable_asset_phase
 from simulator.routes_blr import (
     DELIVERY_DESTINATIONS,
@@ -174,6 +175,53 @@ class TestVehicleSimState:
         assert state.mission_complete is False
         assert state.current_dest == state.profile.waypoints[-1]
         assert state.extra_remaining_km == state.profile.extra_remaining_km
+
+
+class TestPreJobChargeGate:
+    """The pre-job feasibility detour is autopilot behaviour and its projection
+    must match the pack's accelerated drain (DRAIN_ACCEL)."""
+
+    @staticmethod
+    def _chain(state: VehicleSimState) -> None:
+        state._advance_route(1e9)
+        spot = interpolate_along_route(
+            state.current_waypoints,
+            state.segment_lengths,
+            state.segment_idx,
+            state.segment_progress_km,
+        )[:2]
+        state.current_lat, state.current_lon = spot
+        state.step(1.0)
+
+    def test_pre_job_projection_is_drain_aware(self, monkeypatch):
+        # ~15 km leg at 30% SoC: physics projection says 24% on arrival (fine),
+        # but the pack drains 3x faster -> the van would arrive below the floor.
+        monkeypatch.setattr(
+            "backend.charger_router.get_osrm_street_route",
+            lambda *a: [(12.95, 77.61), (12.95, 77.76)],
+        )
+        state = VehicleSimState(profile=VEHICLE_PROFILES["EV_041"])
+        state.soc_pct = 30.0
+        self._chain(state)
+        assert state.mode == "REROUTING"
+        assert state.target_hub_id is not None
+        # The delivery destination survives the detour (route/dock sync): after
+        # charging the van resumes to the dock, not to the hub.
+        hub = CHARGING_HUBS_BY_ID[state.target_hub_id]
+        assert state.current_dest != (hub.latitude, hub.longitude)
+
+    def test_pre_job_reroute_respects_autopilot_off(self, monkeypatch):
+        monkeypatch.setattr(
+            "backend.charger_router.get_osrm_street_route",
+            lambda *a: [(12.95, 77.61), (12.95, 77.76)],
+        )
+        monkeypatch.setattr("simulator.ev_telemetry_sim._autopilot_enabled", lambda: False)
+        state = VehicleSimState(profile=VEHICLE_PROFILES["EV_041"])
+        state.soc_pct = 30.0
+        self._chain(state)
+        # With Auto off the operator is in charge: no silent auto-detour.
+        assert state.mode == "DRIVING"
+        assert state.target_hub_id is None
 
 
 def test_stable_asset_phase_is_deterministic():

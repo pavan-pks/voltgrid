@@ -28,6 +28,7 @@ from backend.autopilot import Autopilot, AutopilotDecision
 from backend.live_routes import set_route as set_live_route
 from backend.ws_manager import ws_manager
 from condense_pipeline.alert_rules import AlertEvaluator
+from simulator.ev_telemetry_sim import DRAIN_ACCEL
 from condense_pipeline.transform_enrichment import EnrichmentPipeline
 from simulator.ev_telemetry_sim import VehicleSimState
 from simulator.routes_blr import VEHICLE_PROFILES
@@ -46,6 +47,34 @@ _sim_states: dict[str, VehicleSimState] = {
     pid: VehicleSimState(profile=p) for pid, p in VEHICLE_PROFILES.items()
 }
 _sim_lock = threading.RLock()
+
+
+def _apply_drain_aware_projection(enriched: Dict[str, Any]) -> None:
+    """Rescale projected arrival SoC for the simulator's accelerated pack drain.
+
+    The production pipeline projects arrival SoC from physics-consistent
+    telemetry; the demo simulator drains the pack DRAIN_ACCEL times faster so
+    charge cycles stay visible. Without this correction the reserve checks pass
+    trips the van cannot actually finish, and reroutes fire far too late.
+    """
+    try:
+        loc = enriched.get("location") or {}
+        battery = enriched.get("battery") or {}
+        remaining_km = float(loc.get("remaining_route_km") or 0.0)
+        soc = float(battery.get("state_of_charge_pct") or 0.0)
+        soh = float(battery.get("state_of_health_pct") or 100.0)
+        capacity_kwh = float(enriched.get("battery_capacity_kwh") or 40.5)
+        wh_per_km = float(enriched.get("wh_per_km_rolling") or 145.0)
+        aux_kw = float(enriched.get("aux_power_kw") or 1.2)
+        speed_kmh = max(float(loc.get("speed_kmh") or 24.0), 24.0)
+        usable_kwh = max(capacity_kwh * (soh / 100.0), 1.0)
+        trip_energy_kwh = (remaining_km * wh_per_km) / 1000.0 * DRAIN_ACCEL
+        trip_energy_kwh += (remaining_km / speed_kmh) * aux_kw
+        enriched["projected_arrival_soc_pct"] = round(
+            max(0.0, soc - (trip_energy_kwh / usable_kwh) * 100.0), 2
+        )
+    except (TypeError, ValueError):
+        pass
 
 
 def _dispatch_decision(decision: AutopilotDecision) -> bool:
@@ -126,6 +155,7 @@ def _feed_loop() -> None:
             enriched = pipeline.process(raw)
             if enriched is None:
                 continue
+            _apply_drain_aware_projection(enriched)
 
             with kc.state_lock:
                 kc.fleet_state[asset_id] = enriched

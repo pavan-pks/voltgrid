@@ -194,13 +194,11 @@ def get_vehicle_detail(asset_id: str, hub_id: Optional[str] = None) -> Dict[str,
         recommended_hub = next((h for h in scored_hubs if h["hub_id"] == hub_id.upper().strip()), None) or (
             scored_hubs[0] if scored_hubs else None
         )
-    elif is_charging_leg:
-        recommended_hub = (
-            next((h for h in scored_hubs if h["hub_id"] == active_hub_id), None)
-            if active_hub_id
-            else None
-        ) or (scored_hubs[0] if scored_hubs else None)
+    elif is_charging_leg and active_hub_id:
+        recommended_hub = next((h for h in scored_hubs if h["hub_id"] == active_hub_id), None)
     else:
+        # Unknown target hub: never fabricate one — a detour drawn to the wrong
+        # hub is worse than no detour at all.
         recommended_hub = None
 
     polylines = build_split_polylines(
@@ -212,9 +210,12 @@ def get_vehicle_detail(asset_id: str, hub_id: Optional[str] = None) -> Dict[str,
     )
 
     if is_charging_leg and not hub_id:
-        detour_path = polylines["detour"]["coordinates"]
-        if len(detour_path) < 2:
-            detour_path = polylines["reachable"]["coordinates"] + polylines["shortfall"]["coordinates"]
+        # The charging leg is drawn from the route the vehicle is ACTUALLY
+        # following (its live waypoints), not from a fresh origin-based solve —
+        # a re-solved path wobbles as the van moves and can diverge from the
+        # driven detour. Only fall back to the OSRM solve when no live slice exists.
+        driven_path = polylines["reachable"]["coordinates"] + polylines["shortfall"]["coordinates"]
+        detour_path = driven_path if len(driven_path) >= 2 else polylines["detour"]["coordinates"]
         polylines = {
             "reachable": {"color": "#2563EB", "coordinates": []},
             "shortfall": {"color": "#94A3B8", "coordinates": []},

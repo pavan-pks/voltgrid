@@ -226,8 +226,11 @@ class TestClassifyFleetState:
     def test_healthy(self):
         assert _classify() == "HEALTHY"
 
-    def test_thermal_critical_wins_over_everything(self):
-        assert _classify(temp_max_c=49.0, is_charging=True, reachable_ratio=0.2) == "CRITICAL_THERMAL"
+    def test_plan_in_progress_wins_over_critical(self):
+        # The executing plan outranks the triggering condition: re-dispatching a
+        # van that is already charging / heading to a charger only churns routes.
+        assert _classify(temp_max_c=49.0, is_charging=True, reachable_ratio=0.2) == "CHARGING"
+        assert _classify(temp_max_c=49.0, is_rerouting=True, reachable_ratio=0.2) == "REROUTING"
 
     def test_critical_range(self):
         assert _classify(reachable_ratio=0.5) == "CRITICAL_RANGE"
