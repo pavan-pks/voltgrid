@@ -142,7 +142,8 @@ function buildDeliveryVanMesh(): { group: THREE.Group; statusBeacon: THREE.Mesh 
 }
 
 /**
- * 3D charging-hub model: pad, canopy on posts, and two DC charger pillars.
+ * Compact 3D EV charging station: two DC fast-charger pedestals with screens
+ * and cable holsters under a slim canopy.
  */
 function buildChargingHubModel(): THREE.Group {
   const group = new THREE.Group();
@@ -150,6 +151,7 @@ function buildChargingHubModel(): THREE.Group {
   const padMat = new THREE.MeshStandardMaterial({ color: 0xb7bcc4, roughness: 0.85, metalness: 0.05 });
   const whitePaint = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35, metalness: 0.1 });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: 0.55, metalness: 0.25 });
+  const screenMat = new THREE.MeshStandardMaterial({ color: 0x1b2430, roughness: 0.2, metalness: 0.6 });
   const greenMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.45, metalness: 0.1 });
 
   const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) => {
@@ -159,19 +161,23 @@ function buildChargingHubModel(): THREE.Group {
     return mesh;
   };
 
-  // Ground pad + canopy
-  add(new THREE.CylinderGeometry(2.7, 2.7, 0.14, 26), padMat, 0, 0, 0.07);
-  add(new THREE.BoxGeometry(4.5, 3.1, 0.22), whitePaint, 0, -0.1, 3.15);
-  add(new THREE.BoxGeometry(0.18, 0.18, 3.05), darkMat, 1.95, -1.3, 1.6);
-  add(new THREE.BoxGeometry(0.18, 0.18, 3.05), darkMat, -1.95, -1.3, 1.6);
+  // Ground slab
+  add(new THREE.BoxGeometry(2.5, 1.8, 0.12), padMat, 0, 0, 0.06);
 
-  // Two DC charger pillars with screens and green status bands
-  for (const px of [1.05, -1.05]) {
-    add(new THREE.BoxGeometry(0.62, 0.52, 1.55), whitePaint, px, 0.45, 0.9);
-    add(new THREE.BoxGeometry(0.44, 0.06, 0.5), darkMat, px, 0.72, 1.18);
-    add(new THREE.BoxGeometry(0.5, 0.1, 0.18), greenMat, px, 0.72, 1.62);
-    add(new THREE.BoxGeometry(0.1, 0.4, 0.1), darkMat, px + 0.34, 0.45, 1.05);
+  // Two DC fast-charger pedestals with screens, status bands, and cable holsters
+  for (const px of [0.72, -0.72]) {
+    add(new THREE.BoxGeometry(0.52, 0.38, 1.32), whitePaint, px, 0.18, 0.78);
+    add(new THREE.BoxGeometry(0.36, 0.05, 0.42), screenMat, px, 0.38, 1.02);
+    add(new THREE.BoxGeometry(0.42, 0.07, 0.12), greenMat, px, 0.38, 1.32);
+    add(new THREE.BoxGeometry(0.09, 0.12, 0.5), darkMat, px + (px > 0 ? 0.3 : -0.3), 0.18, 0.92);
+    add(new THREE.BoxGeometry(0.14, 0.1, 0.12), darkMat, px + (px > 0 ? 0.36 : -0.36), 0.18, 0.66);
   }
+
+  // Slim canopy on two rear posts
+  add(new THREE.BoxGeometry(0.12, 0.12, 2.05), darkMat, 1.02, -0.62, 1.05);
+  add(new THREE.BoxGeometry(0.12, 0.12, 2.05), darkMat, -1.02, -0.62, 1.05);
+  add(new THREE.BoxGeometry(2.35, 1.55, 0.12), whitePaint, 0, -0.05, 2.12);
+  add(new THREE.BoxGeometry(2.35, 0.1, 0.16), greenMat, 0, 0.68, 2.12);
 
   return group;
 }
@@ -242,27 +248,27 @@ function createDestinationDockHTML(): string {
 
 function createChargingStationHTML(hubId: string, name: string, ports: number, powerKw: number): string {
   return `
-    <div style="display:flex; flex-direction:column; align-items:center; cursor:pointer; transform:translateY(-10px);">
+    <div style="display:flex; flex-direction:column; align-items:center; cursor:pointer; transform:translateY(-8px);">
       <div style="
         background:var(--surface);
         color:var(--ink);
         border:1.5px solid var(--ok);
         border-radius:4px;
-        padding:3px 7px;
+        padding:2px 5px;
         font-family:'Plus Jakarta Sans', sans-serif;
-        font-size:10px;
+        font-size:9px;
         font-weight:700;
         display:flex;
         align-items:center;
-        gap:5px;
+        gap:4px;
         white-space:nowrap;
       ">
-        <span style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:3px; background:var(--ok); color:#FFFFFF; font-size:9px; font-weight:800;">EV</span>
+        <span style="display:inline-flex; align-items:center; justify-content:center; width:11px; height:11px; border-radius:2px; background:var(--ok); color:#FFFFFF; font-size:8px; font-weight:800;">EV</span>
         <span>${hubId}</span>
-        <span style="color:var(--ink-3); font-family:'JetBrains Mono', monospace; font-size:9px;">${powerKw}kW · ${ports} free</span>
+        <span style="color:var(--ink-3); font-family:'JetBrains Mono', monospace; font-size:8px;">${powerKw}kW · ${ports} free</span>
       </div>
-      <div style="width:2px; height:8px; background:var(--ok);"></div>
-      <div style="width:8px; height:8px; border-radius:50%; background:var(--ok); border:2px solid var(--surface);"></div>
+      <div style="width:2px; height:6px; background:var(--ok);"></div>
+      <div style="width:6px; height:6px; border-radius:50%; background:var(--ok); border:2px solid var(--surface);"></div>
     </div>
   `;
 }
@@ -408,6 +414,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
             const pixelScale = Math.max(5.5, Math.min(12.5, 12.5 - (currentZoom - 12) * 1.6));
 
             const nowMs = performance.now();
+            const activeSelected = selectedAssetRef.current;
             const anims = animStatesRef.current;
 
             Object.entries(anims).forEach(([assetId, anim]) => {
@@ -417,7 +424,6 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
 
               const diffBearing = ((anim.targetBearing - anim.startBearing + 540) % 360) - 180;
               anim.currentBearing = anim.startBearing + diffBearing * t;
-
               const labelMarker = vehicleLabelsRef.current[assetId];
               if (labelMarker) {
                 labelMarker.setLngLat([anim.currentLng, anim.currentLat]);
@@ -430,12 +436,19 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
               }
 
               const { tiltGroup, yawGroup, statusBeacon } = vanMeshes[assetId];
-              tiltGroup.visible = true;
+              // Focus mode: hide other vans while one is selected
+              const isVisible = !activeSelected || activeSelected === assetId;
+              tiltGroup.visible = isVisible;
 
               (statusBeacon.material as THREE.MeshBasicMaterial).color.set(anim.statusColor);
 
               const screenPt = mapRef.current!.project([anim.currentLng, anim.currentLat]);
-              vanHitPositionsRef.current[assetId] = { x: screenPt.x, y: screenPt.y };
+              if (isVisible) {
+                vanHitPositionsRef.current[assetId] = { x: screenPt.x, y: screenPt.y };
+              } else {
+                delete vanHitPositionsRef.current[assetId];
+                return;
+              }
               const selectedBoost = anim.isSelected ? 1.15 : 1.0;
               const s = pixelScale * selectedBoost;
 
@@ -447,7 +460,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
               yawGroup.rotation.set(0, 0, -relBearingRad);
             });
 
-            // Keep 3D charging-hub models planted under their map pins
+            // Keep 3D charging-station models planted under their map pins
             hubsRef.current.forEach((hub) => {
               let mesh = hubMeshes[hub.hub_id];
               if (!mesh) {
@@ -456,7 +469,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
                 overlayScene!.add(mesh);
               }
               const hp = mapRef.current!.project([hub.longitude, hub.latitude]);
-              const hs = pixelScale * 1.05;
+              const hs = pixelScale * 0.72;
               mesh.position.set(hp.x, -hp.y, 0);
               mesh.scale.set(hs, hs, hs);
               mesh.rotation.x = -pitchRad;
@@ -741,7 +754,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
       }
 
       const el = labelMarker.getElement();
-      el.style.display = 'block';
+      el.style.display = selectedAssetId && selectedAssetId !== assetId ? 'none' : 'block';
 
       const soc = (telemetry.battery?.state_of_charge_pct ?? 0).toFixed(0);
       const stateText = isCritical
@@ -859,14 +872,15 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
     };
 
     // Selected vehicle draws bold; at-risk vehicles preview their charging
-    // branch (thin) even before the operator selects them.
+    // branch (thin) before selection. While something is selected, only that
+    // vehicle's route is shown.
     const layerFeatures = (segment: keyof RoutePolylines) => {
       const features: { coordinates: [number, number][]; selected: boolean }[] = [];
       if (selectedAssetId && polylines && polylines[segment]?.coordinates?.length >= 2) {
         features.push({ coordinates: polylines[segment].coordinates as [number, number][], selected: true });
+        return features;
       }
       Object.entries(previewPolylines || {}).forEach(([assetId, preview]) => {
-        if (assetId === selectedAssetId) return;
         const seg = preview[segment];
         if (seg?.coordinates?.length >= 2) {
           features.push({ coordinates: seg.coordinates as [number, number][], selected: false });

@@ -28,6 +28,7 @@ from backend.kafka_consumer import (
     stop_consumer_thread,
 )
 from backend.kafka_producer import dispatch_clear_alert, dispatch_reset_demo, dispatch_reroute
+from backend.live_routes import get_route as get_live_route
 from backend.ws_manager import ws_manager
 from simulator.routes_blr import VEHICLE_PROFILES
 
@@ -151,13 +152,22 @@ def get_vehicle_detail(asset_id: str, hub_id: Optional[str] = None) -> Dict[str,
     curr_lon = float(loc.get("longitude", profile.waypoints[0][1]))
     effective_range = float(telemetry.get("effective_range_km", 100.0))
 
+    # Prefer the vehicle's live route (demo/self-hosted simulator): the map then
+    # follows the actual mission / detour / post-charge continuation path.
+    live_route = get_live_route(asset_id)
+    if live_route is not None:
+        remaining_wps = list(live_route.waypoints)
+        corridor_dest = live_route.dest or (remaining_wps[-1] if remaining_wps else None)
+    else:
+        remaining_wps = list(profile.waypoints)
+        corridor_dest = profile.waypoints[-1] if profile.waypoints else None
+
     soc = float(telemetry.get("battery", {}).get("state_of_charge_pct", 25.0))
     soh = float(telemetry.get("battery", {}).get("state_of_health_pct", 95.0))
     wh_per_km = float(telemetry.get("wh_per_km_rolling", 145.0))
     battery_capacity_kwh = float(
         telemetry.get("battery_capacity_kwh", profile.battery_capacity_kwh or DEFAULT_BATTERY_CAPACITY_KWH)
     )
-    corridor_dest = profile.waypoints[-1] if profile.waypoints else None
 
     # Rank charging hubs with Mathematical MCDA Optimization
     scored_hubs = score_hubs_for_vehicle(
@@ -170,14 +180,24 @@ def get_vehicle_detail(asset_id: str, hub_id: Optional[str] = None) -> Dict[str,
         corridor_dest=corridor_dest,
         battery_capacity_kwh=battery_capacity_kwh,
     )
-    recommended_hub = (
-        next((h for h in scored_hubs if h["hub_id"] == hub_id.upper().strip()), None)
-        if hub_id
-        else None
-    ) or (scored_hubs[0] if scored_hubs else None)
+    # The charging branch (detour + continuation) is drawn only when a charge
+    # stop is actually needed — or when the operator explicitly previews a hub.
+    remaining_route_km = float(loc.get("remaining_route_km", 0.0))
+    fleet_state = str(telemetry.get("fleet_state") or "")
+    needs_charge_stop = (
+        effective_range + 0.5 < remaining_route_km
+        or fleet_state in ("WATCH", "CRITICAL_RANGE", "CRITICAL_THERMAL", "REROUTING")
+    )
+    if hub_id or needs_charge_stop:
+        recommended_hub = (
+            next((h for h in scored_hubs if h["hub_id"] == hub_id.upper().strip()), None)
+            if hub_id
+            else None
+        ) or (scored_hubs[0] if scored_hubs else None)
+    else:
+        recommended_hub = None
 
-    # Generate split color-coded polylines
-    remaining_wps = list(profile.waypoints)
+    # Generate split color-coded polylines along the live route (or corridor)
     polylines = build_split_polylines(
         current_lat=curr_lat,
         current_lon=curr_lon,

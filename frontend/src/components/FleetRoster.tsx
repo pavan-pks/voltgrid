@@ -60,7 +60,7 @@ export const FleetRoster: React.FC<FleetRosterProps> = ({
               key={assetId}
               type="button"
               onClick={() => onSelectVehicle(assetId)}
-              className={`w-full text-left px-4 py-3 border-b border-l-2 border-line transition-colors ${
+              className={`w-full text-left px-3.5 py-2 border-b border-l-2 border-line transition-colors ${
                 isSelected
                   ? 'border-l-accent bg-accent-soft'
                   : 'border-l-transparent hover:bg-surface-2'
@@ -78,7 +78,7 @@ export const FleetRoster: React.FC<FleetRosterProps> = ({
               </div>
 
               {/* Row 2: SoC bar + value */}
-              <div className="flex items-center space-x-2.5 mt-2">
+              <div className="flex items-center space-x-2.5 mt-1.5">
                 <div className="flex-1 h-[3px] bg-surface-2 rounded-full overflow-hidden">
                   <div
                     className={`h-full rounded-full transition-all duration-500 ${
@@ -93,7 +93,7 @@ export const FleetRoster: React.FC<FleetRosterProps> = ({
               </div>
 
               {/* Row 3: key numbers */}
-              <div className="grid grid-cols-3 gap-2 mt-2">
+              <div className="grid grid-cols-3 gap-2 mt-1.5">
                 <div>
                   <div className="text-[9px] font-semibold uppercase tracking-[0.08em] text-ink-3">
                     Temp

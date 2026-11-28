@@ -239,9 +239,9 @@ class VehicleSimState:
             # Negative current denotes DC fast charging into pack
             battery_current_amp = -round((self.charging_power_kw * 1000.0) / max(battery_voltage, 1.0), 2)
 
-            # Accelerated charging rate for demo pacing (≥4% SoC per tick)
+            # Accelerated charging rate for demo pacing (~3.5% SoC per tick)
             soc_gain_pct = (self.charging_power_kw * (dt_sec / 3600.0) / usable_capacity_kwh) * 100.0 * 2.8
-            self.soc_pct = min(100.0, self.soc_pct + max(4.0, soc_gain_pct))
+            self.soc_pct = min(100.0, self.soc_pct + max(3.5, soc_gain_pct))
 
             # Active chiller cooling during fast charge (strong: pack recovers
             # to nominal within one short charge session)
@@ -295,9 +295,9 @@ class VehicleSimState:
             speed_wave = math.sin(self.tick_count * 0.25 + _stable_asset_phase(self.profile.asset_id))
             speed_kmh = round(max(14.0, self.profile.base_speed_kmh + 4.5 * speed_wave), 2)
 
-            # Demo pacing: 18x real-time so a full drive/charge/deliver cycle is
-            # visible within a minute or two.
-            distance_km = (speed_kmh / 3600.0) * dt_sec * 18.0
+            # Demo pacing: 12x real-time — brisk, but each leg of the journey is
+            # still followable on the map.
+            distance_km = (speed_kmh / 3600.0) * dt_sec * 12.0
 
             self._advance_route(distance_km)
 
