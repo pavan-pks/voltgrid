@@ -177,8 +177,8 @@ class Autopilot:
 
         now = time.monotonic()
         with self._lock:
-            last = self._last_dispatch.get(asset_id, 0.0)
-            if now - last < self.cooldown_sec:
+            last = self._last_dispatch.get(asset_id)
+            if last is not None and now - last < self.cooldown_sec:
                 return None
 
         try:
