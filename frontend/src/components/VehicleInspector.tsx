@@ -65,6 +65,10 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
   const voltage = live?.battery?.battery_voltage ?? 350;
   const currentAmp = live?.battery?.battery_current_amp ?? 0;
   const whPerKm = live?.wh_per_km_rolling ?? 145;
+  const tempTrend = live?.temp_trend_c_per_min ?? 0;
+  const thermalWatchEta = live?.thermal_watch_eta_min ?? null;
+  const chargeTarget = live?.charging?.target_soc_pct ?? null;
+  const thermalGated = live?.charging?.thermal_gated ?? false;
   const usableKwh = live?.usable_energy_kwh ?? 0;
   const effectiveRange = live?.effective_range_km ?? 0;
   const remainingRoute = live?.location?.remaining_route_km ?? 0;
@@ -325,40 +329,26 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
                       : `${leg.distance_km.toFixed(1)} km · ${Math.round(leg.drive_min ?? 0)} min`;
                   return (
                     <div key={planEpoch}>
-                      {/* Plan summary: optimal door-to-door under the delay model */}
-                      <div className="mb-2.5 rounded border border-line bg-surface-2 px-2.5 py-1.5 space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="flex items-center gap-1.5 text-[10px] font-semibold text-ink">
-                            <span className="font-mono text-[9px] px-1.5 py-0.5 rounded border border-ink-3 text-ink-2">
-                              DIJKSTRA
-                            </span>
+                      {/* Plan summary — plain data lines, no ornament */}
+                      <div className="mb-3 space-y-0.5">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="text-[11px] font-semibold text-ink truncate">
                             {journey.charge_stops === 0
-                              ? 'Direct · no charge needed'
-                              : `Optimal plan · ${journey.charge_stops} charge${journey.charge_stops > 1 ? 's' : ''}`}
+                              ? 'Direct'
+                              : journey.via_label.replace(/^\s*via\s+/i, 'via ')}
                           </span>
-                          <span className="font-mono text-[10px] tabular-nums text-ink-2">
+                          <span className="font-mono text-[10px] tabular-nums text-ink-2 shrink-0">
                             {Math.round(journey.total_min)} min · {journey.total_km.toFixed(1)} km
                           </span>
                         </div>
                         <div className="font-mono text-[9.5px] text-ink-3">
                           {(journey.states_explored ?? 0).toLocaleString()} of{' '}
-                          {(journey.state_space ?? 0).toLocaleString()} route+charge states explored
+                          {(journey.state_space ?? 0).toLocaleString()} states explored
+                          {journey.charge_stops > 0 && journey.direct.shortfall_km > 0
+                            ? ` · direct ${journey.direct.shortfall_km.toFixed(1)} km short`
+                            : ''}
                         </div>
                       </div>
-                      {!journey.direct.feasible && journey.direct.shortfall_km > 0 && (
-                        <div className="mb-2.5 flex items-start gap-2 rounded border-l-2 border-accent bg-accent-soft px-2.5 py-1.5">
-                          <span className="text-[11px] leading-none mt-0.5">&#9889;</span>
-                          <div className="text-[10px] text-ink leading-relaxed">
-                            Direct route falls{' '}
-                            <strong className="font-mono">{journey.direct.shortfall_km.toFixed(1)} km</strong> short on
-                            range — the planner inserted {journey.charge_stops} charge stop
-                            {journey.charge_stops > 1 ? 's' : ''} to finish the job
-                            {journey.direct.minutes === null
-                              ? ''
-                              : ` (+${Math.round(journey.total_min - journey.direct.minutes)} min)`}.
-                          </div>
-                        </div>
-                      )}
 
                       {/* Stage: current position */}
                       <div className="flex items-center gap-2.5">
@@ -495,6 +485,10 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
                 ['Voltage / current', `${voltage.toFixed(0)} V / ${currentAmp.toFixed(1)} A`],
                 ['Usable energy', `${usableKwh.toFixed(1)} kWh`],
                 ['Power draw', `${powerKw.toFixed(1)} kW`],
+                ['Temp trend', `${tempTrend >= 0 ? '+' : ''}${tempTrend.toFixed(2)}°C/min`],
+                ['Thermal forecast', thermalWatchEta != null ? `THERMAL_WATCH in ~${thermalWatchEta.toFixed(0)} min` : 'no warming trend'],
+                ['Charge target', chargeTarget != null ? `${chargeTarget.toFixed(0)}%` : '—'],
+                ['Thermal gate', thermalGated ? 'pre-conditioning' : 'armed'],
               ].map(([label, value]) => (
                 <div key={label} className="flex items-center justify-between py-2">
                   <dt className="text-[11px] text-ink-3">{label}</dt>

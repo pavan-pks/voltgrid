@@ -175,8 +175,13 @@ def plan_journey(
         return dist[i][j] / URBAN_SPEED_KMH * 60.0
 
     # ---- direct (no-charge) reference -----------------------------------
+    # Feasibility uses the SAME bucket-quantised predicate as the search edges
+    # below, so "plan is direct" and "direct is feasible" can never disagree.
+    def bucket(soc: float) -> int:
+        return int(math.floor(min(100.0, max(0.0, soc)) / SOC_STEP_PCT))
+
     direct_energy = drive_energy_pct(0, 1)
-    direct_feasible = soc_pct - direct_energy >= MIN_ARRIVAL_SOC_PCT
+    direct_feasible = bucket(soc_pct) * SOC_STEP_PCT - direct_energy >= MIN_ARRIVAL_SOC_PCT
     direct_min = drive_min(0, 1) if direct_feasible else None
     direct_shortfall_km = 0.0
     if not direct_feasible:
@@ -184,9 +189,6 @@ def plan_journey(
         direct_shortfall_km = round(deficit_pct / 100.0 * usable_kwh / (wh_per_km / 1000.0), 2)
 
     # ---- Dijkstra over (node, soc bucket) -------------------------------
-    def bucket(soc: float) -> int:
-        return int(round(min(100.0, max(0.0, soc)) / SOC_STEP_PCT))
-
     start_state = (0, bucket(soc_pct))
     # cost_minutes, node, soc_bucket, predecessor
     pq: List[Tuple[float, int, int, Optional[Tuple[int, int]]]] = [(0.0, start_state[0], start_state[1], None)]
@@ -221,16 +223,31 @@ def plan_journey(
                 pred[key] = (i, b)
                 heapq.heappush(pq, (ncost, j, nb, (i, b)))
 
-        # Charge edge (hubs only): jump to the charge target, pay time + queue.
+        # Charge edge (hubs only): pay time + queue. Targets are battery-health
+        # aware — besides topping to the 80% taper cap, the search may take a
+        # "just enough for one onward hop + arrival margin" charge: less time at
+        # high power means faster turnaround and less pack wear. Dijkstra picks
+        # whichever target is actually fastest door-to-door.
         hub = nodes[i][2]
         if hub is not None and soc_here < CHARGE_TARGET_SOC_PCT:
-            nb = bucket(CHARGE_TARGET_SOC_PCT)
-            ncost = cost + _charge_min_for(soc_here, CHARGE_TARGET_SOC_PCT, usable_kwh, hub) + queue_of(hub)
-            key = (i, nb)
-            if ncost < best.get(key, math.inf) - 1e-9:
-                best[key] = ncost
-                pred[key] = (i, b)
-                heapq.heappush(pq, (ncost, i, nb, (i, b)))
+            target_buckets = {bucket(CHARGE_TARGET_SOC_PCT)}
+            for j in range(n):
+                if j == i:
+                    continue
+                need = drive_energy_pct(i, j) + MIN_ARRIVAL_SOC_PCT
+                tb = math.ceil(max(need, soc_here) / SOC_STEP_PCT)
+                if tb <= bucket(CHARGE_TARGET_SOC_PCT):
+                    target_buckets.add(tb)
+            for tb in sorted(target_buckets):
+                target_soc = tb * SOC_STEP_PCT
+                if target_soc <= soc_here + 1e-9:
+                    continue
+                ncost = cost + _charge_min_for(soc_here, target_soc, usable_kwh, hub) + queue_of(hub)
+                key = (i, tb)
+                if ncost < best.get(key, math.inf) - 1e-9:
+                    best[key] = ncost
+                    pred[key] = (i, b)
+                    heapq.heappush(pq, (ncost, i, tb, (i, b)))
 
     # ---- reconstruct ----------------------------------------------------
     def _nearest_geometry(a: Waypoint, b: Waypoint) -> List[Waypoint]:

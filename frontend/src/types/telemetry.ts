@@ -32,6 +32,8 @@ export interface ChargingData {
   is_charging: boolean;
   charging_station_id: string | null;
   charging_power_kw: number;
+  target_soc_pct?: number;
+  thermal_gated?: boolean;
 }
 
 export interface EVTelemetry {
@@ -51,6 +53,8 @@ export interface EVTelemetry {
   wh_per_km_rolling?: number;
   effective_range_km?: number;
   reachable_ratio?: number;
+  temp_trend_c_per_min?: number;
+  thermal_watch_eta_min?: number | null;
   fleet_state?: FleetState;
 }
 

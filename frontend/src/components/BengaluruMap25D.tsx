@@ -294,6 +294,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
   const hubMarkersRef = useRef<Record<string, maplibregl.Marker>>({});
   const destDockMarkerRef = useRef<maplibregl.Marker | null>(null);
   const animStatesRef = useRef<Record<string, AnimatedVehicleState>>({});
+  const vanPrevPosRef = useRef<Record<string, { lat: number; lon: number }>>({});
   const selectedAssetRef = useRef<string | null>(selectedAssetId);
 
   const detourAnimFrameRef = useRef<number | null>(null);
@@ -347,7 +348,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
     if (!journeyBadgeRef.current) {
       const el = document.createElement('div');
       el.className = 'vg-journey-badge';
-      el.innerHTML = '<span>&#9889; Charge stop &middot; auto-routed</span>';
+      el.textContent = 'Charge stop';
       journeyBadgeRef.current = new maplibregl.Marker({ element: el, anchor: 'bottom' })
         .setLngLat([at[1], at[0]])
         .addTo(map);
@@ -751,7 +752,30 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
       if (!sanitized) return;
 
       const [targetLat, targetLng] = sanitized;
-      const targetBearing = Number.isFinite(loc!.heading_deg) ? loc!.heading_deg || 0 : 0;
+      // Heading source of truth: the actual direction of travel. heading_deg is
+      // used only when it agrees with the motion; a pipeline race that flips it
+      // can never make a van render backwards again.
+      let targetBearing = Number.isFinite(loc!.heading_deg) ? loc!.heading_deg || 0 : 0;
+      const prevPos = vanPrevPosRef.current[assetId];
+      if (prevPos) {
+        const dLat = targetLat - prevPos.lat;
+        const dLng = targetLng - prevPos.lon;
+        const movedM = Math.hypot(dLat * 111000, dLng * 98000);
+        if (movedM > 2) {
+          const phi1 = (prevPos.lat * Math.PI) / 180;
+          const phi2 = (targetLat * Math.PI) / 180;
+          const dLam = (dLng * Math.PI) / 180;
+          const y = Math.sin(dLam) * Math.cos(phi2);
+          const x =
+            Math.cos(phi1) * Math.sin(phi2) - Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLam);
+          const motionBearing = (((Math.atan2(y, x) * 180) / Math.PI) + 360) % 360;
+          const disagree = ((targetBearing - motionBearing + 540) % 360) - 180;
+          if (Math.abs(disagree) > 120) {
+            targetBearing = motionBearing;
+          }
+        }
+      }
+      vanPrevPosRef.current[assetId] = { lat: targetLat, lon: targetLng };
 
       const isSelected = selectedAssetId === assetId;
       const isCharging = telemetry.charging?.is_charging || telemetry.fleet_state === 'CHARGING';
@@ -789,9 +813,11 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
           st.startBearing = st.currentBearing;
           st.targetLng = targetLng;
           st.targetLat = targetLat;
-          st.targetBearing = targetBearing;
           st.animStartMs = performance.now();
         }
+        // Bearing must refresh even when the position is unchanged (a frozen
+        // heading renders the van backwards after mission chains).
+        st.targetBearing = targetBearing;
         st.statusColor = statusColor;
         st.isSelected = isSelected;
       }
@@ -974,14 +1000,17 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
       return;
     }
 
-    // Place Delivery Docking Station marker at the corridor destination
-    const destCandidates = [
-      ...(polylines.continuation?.coordinates || []),
-      ...(polylines.shortfall?.coordinates || []),
-      ...(polylines.reachable?.coordinates || []),
-    ];
-    if (destCandidates.length > 0) {
-      const destPt = sanitizeLatLng(destCandidates[destCandidates.length - 1][0], destCandidates[destCandidates.length - 1][1]);
+    // Place Delivery Docking Station marker at the TRUE journey end: the end of
+    // the shortfall leg (dock beyond the range split) or the continuation (hub ->
+    // dock) or, when the whole route is reachable, the end of the reachable leg.
+    // Never the range-split point itself.
+    const endOf = (seg?: { coordinates?: [number, number][] }) =>
+      seg?.coordinates && seg.coordinates.length > 0
+        ? seg.coordinates[seg.coordinates.length - 1]
+        : null;
+    const destEnd = endOf(polylines.shortfall) || endOf(polylines.continuation) || endOf(polylines.reachable);
+    if (destEnd) {
+      const destPt = sanitizeLatLng(destEnd[0], destEnd[1]);
       if (destPt) {
         destLngLatRef.current = [destPt[1], destPt[0]];
         if (!destDockMarkerRef.current) {

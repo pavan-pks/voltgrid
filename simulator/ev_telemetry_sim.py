@@ -60,6 +60,7 @@ logger = logging.getLogger("voltgrid.simulator")
 # Every arrival-SoC projection (this module, the demo feed, autopilot) must use
 # the same factor or reserve checks fire far too late.
 DRAIN_ACCEL = 3.0
+THERMAL_GATE_MAX_C = 42.0  # no fast charge above a hot pack — pre-condition first
 
 
 def _autopilot_enabled() -> bool:
@@ -149,6 +150,7 @@ class VehicleSimState:
         self.target_hub_id = None
         self.charging_power_kw = 0.0
         self.charging_ticks = 0
+        self.thermal_gated = False
 
         self.mission_count = 0
         self.mission_complete = False
@@ -205,6 +207,24 @@ class VehicleSimState:
         self.current_heading = detour_heading
         self.target_hub_id = hub.hub_id
         self.mode = "REROUTING"
+
+        # Health-aware charge target: only as much as finishing the mission
+        # needs plus reserve and post-delivery escape margin — never past the
+        # 80% taper cap. Less time at high power = faster turnaround, less wear.
+        try:
+            from backend.charger_router import nearest_hub_distance_km
+
+            wh_per_km = 145.0 * self.profile.wh_per_km_factor
+            usable_kwh = max(self.profile.battery_capacity_kwh * (self.soh_pct / 100.0), 1.0)
+            dest_lat, dest_lon = self.current_dest
+            mission_km = haversine_km(hub.latitude, hub.longitude, dest_lat, dest_lon) * 1.25
+            escape_km = nearest_hub_distance_km(dest_lat, dest_lon)
+            need_pct = (
+                ((mission_km + escape_km) * wh_per_km) / 1000.0 / usable_kwh * 100.0 * DRAIN_ACCEL
+            )
+            self.target_soc_pct = min(80.0, max(self.soc_pct + 8.0, need_pct + 15.0))
+        except Exception:
+            self.target_soc_pct = 80.0
         return True
 
     def start_next_mission(self) -> None:
@@ -316,23 +336,40 @@ class VehicleSimState:
             hub = CHARGING_HUBS_BY_ID.get(self.target_hub_id or "HUB_01")
             self.charging_power_kw = hub.max_power_kw if hub else 50.0
 
-            # Battery voltage during DC fast charge (360V - 390V)
-            battery_voltage = round(355.0 + (self.soc_pct / 100.0) * 35.0, 2)
-            # Negative current denotes DC fast charging into pack
-            battery_current_amp = -round((self.charging_power_kw * 1000.0) / max(battery_voltage, 1.0), 2)
+            # Thermal gate: never push high current into a hot pack. The session
+            # pre-conditions (chills) first; power ramps only below the gate.
+            self.thermal_gated = self.temp_max_c > THERMAL_GATE_MAX_C
+            if self.thermal_gated:
+                self.charging_power_kw = 0.0
+                self.temp_avg_c = max(30.0, self.temp_avg_c - 3.0)
+                self.temp_max_c = max(31.5, round(self.temp_avg_c + 1.2, 2))
+                self.coolant_inlet_c = max(24.0, self.coolant_inlet_c - 1.5)
+                self.coolant_outlet_c = max(27.5, round(self.coolant_inlet_c + 3.0, 2))
+                logger.info(
+                    "[%s] Thermal gate: pre-conditioning pack before fast charge.",
+                    self.profile.asset_id,
+                )
+                battery_voltage = round(355.0 + (self.soc_pct / 100.0) * 35.0, 2)
+                battery_current_amp = 0.0
+                remaining_route_km = 0.0
+            else:
+                # Battery voltage during DC fast charge (360V - 390V)
+                battery_voltage = round(355.0 + (self.soc_pct / 100.0) * 35.0, 2)
+                # Negative current denotes DC fast charging into pack
+                battery_current_amp = -round((self.charging_power_kw * 1000.0) / max(battery_voltage, 1.0), 2)
 
-            # Accelerated charging rate for demo pacing (~3.5% SoC per tick)
-            soc_gain_pct = (self.charging_power_kw * (dt_sec / 3600.0) / usable_capacity_kwh) * 100.0 * 2.8
-            self.soc_pct = min(100.0, self.soc_pct + max(3.5, soc_gain_pct))
+                # Accelerated charging rate for demo pacing (~3.5% SoC per tick)
+                soc_gain_pct = (self.charging_power_kw * (dt_sec / 3600.0) / usable_capacity_kwh) * 100.0 * 2.8
+                self.soc_pct = min(100.0, self.soc_pct + max(3.5, soc_gain_pct))
 
-            # Active chiller cooling during fast charge (strong: pack recovers
-            # to nominal within one short charge session)
-            self.temp_avg_c = max(30.0, self.temp_avg_c - 2.5)
-            self.temp_max_c = max(31.5, round(self.temp_avg_c + 1.2, 2))
-            self.coolant_inlet_c = max(24.0, self.coolant_inlet_c - 1.2)
-            self.coolant_outlet_c = max(27.5, round(self.coolant_inlet_c + 3.0, 2))
+                # Active chiller cooling during fast charge (strong: pack recovers
+                # to nominal within one short charge session)
+                self.temp_avg_c = max(30.0, self.temp_avg_c - 2.5)
+                self.temp_max_c = max(31.5, round(self.temp_avg_c + 1.2, 2))
+                self.coolant_inlet_c = max(24.0, self.coolant_inlet_c - 1.2)
+                self.coolant_outlet_c = max(27.5, round(self.coolant_inlet_c + 3.0, 2))
 
-            remaining_route_km = 0.0
+                remaining_route_km = 0.0
 
             # Check if charge target reached (e.g. 80%)
             if self.soc_pct >= self.target_soc_pct or self.charging_ticks >= 25:
@@ -345,6 +382,7 @@ class VehicleSimState:
                 self.mode = "RESUMED"
                 self.is_charging = False
                 self.charging_power_kw = 0.0
+                self.thermal_gated = False
                 self.target_hub_id = None
                 # The resume route is exact street geometry; the original
                 # corridor's display extra must not inflate remaining distance.
@@ -474,6 +512,8 @@ class VehicleSimState:
                 "is_charging": self.is_charging,
                 "charging_station_id": self.target_hub_id if self.is_charging else None,
                 "charging_power_kw": round(self.charging_power_kw, 2),
+                "target_soc_pct": round(self.target_soc_pct, 1),
+                "thermal_gated": bool(self.thermal_gated and self.is_charging),
             },
             "cooling": {
                 "battery_coolant_inlet_temp_c": round(self.coolant_inlet_c, 2),

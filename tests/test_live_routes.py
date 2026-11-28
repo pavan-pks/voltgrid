@@ -161,6 +161,33 @@ class TestChargeBranchConditional:
         assert polys["reachable"]["coordinates"] == []
         assert polys["shortfall"]["coordinates"] == []
 
+    def test_charging_leg_shows_green_continuation_to_dock(self):
+        """Headed to a charger: amber branch to the hub + green leg from the hub
+        to the mission dock. Regression: on a reroute the live route ends at the
+        hub, and the splitter treated the hub as the destination — suppressing
+        the green 'after charging' line exactly when it matters."""
+        live_routes.set_route(
+            "EV_041",
+            [(12.950, 77.610), (12.942, 77.608), (12.9351, 77.6056)],
+            dest=(12.965, 77.650),
+            target_hub_id="HUB_02",
+        )
+        t = _telemetry("EV_041", 12.950, 77.610, remaining_km=4.0)
+        t["fleet_state"] = "REROUTING"
+        straight = [(12.9351, 77.6056), (12.965, 77.650)]
+        with (
+            mock.patch("backend.main.get_fleet_snapshot", return_value=[t]),
+            mock.patch("backend.charger_router.get_osrm_street_route", return_value=straight),
+        ):
+            body = client.get("/api/fleet/EV_041").json()
+        polys = body["polylines"]
+        assert polys["reachable"]["coordinates"] == []
+        assert len(polys["detour"]["coordinates"]) >= 2
+        cont = polys["continuation"]["coordinates"]
+        assert len(cont) >= 2
+        dock = cont[-1]
+        assert abs(dock[0] - 12.965) < 1e-3 and abs(dock[1] - 77.650) < 1e-3
+
     def test_hub_preview_forces_charge_branch(self):
         polys = self._detail(_telemetry("EV_041", 12.950, 77.610, remaining_km=4.0), query="?hub_id=HUB_02")
         assert len(polys["detour"]["coordinates"]) >= 2

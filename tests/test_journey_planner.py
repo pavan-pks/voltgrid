@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import math
 
 import pytest
 
@@ -74,6 +75,15 @@ class TestChargingPlans:
         for a, b in zip(plan.legs, plan.legs[1:]):
             assert a.soc_end_pct == pytest.approx(b.soc_start_pct, abs=2.1)
 
+    def test_health_aware_partial_charge_wins_when_enough(self):
+        """Charging only what the onward leg needs beats topping to 80% on
+        time — and pushes less energy through the pack (less wear)."""
+        plan = make_plan(soc_pct=30.0, drain_scale=3.0, dest_lat=13.10, dest_lon=77.78)
+        assert plan.charge_stops == 1
+        charge = next(leg for leg in plan.legs if leg.kind == "charge")
+        assert charge.soc_end_pct < 80.0
+        assert charge.soc_end_pct >= charge.soc_start_pct + 2.0
+
     def test_multi_stop_for_extreme_journey(self, monkeypatch):
         """Synthetic hub chain along a 130 km hall: the pack cannot skip any
         hub, so Dijkstra must chain two charging stops."""
@@ -119,6 +129,27 @@ class TestChargingPlans:
                 assert len(leg.waypoints) >= 2
 
 
+class TestPlanDirectConsistency:
+    def test_plan_never_contradicts_direct_verdict(self):
+        """Screenshot bug regression: 'Direct · no charge needed' shown next to
+        'falls 0.9 km short'. Quantisation used to round 3% SoC up to 4%, so the
+        search claimed a direct run the direct check rejected. The plan verdict
+        and the direct verdict must now agree exactly."""
+        for soc in (3.0, 3.5, 4.0, 25.0, 55.0):
+            plan = make_plan(soc_pct=soc, dest_lat=12.99, dest_lon=77.63)
+            if plan.feasible and plan.charge_stops == 0:
+                assert plan.direct_feasible is True, soc
+            if plan.direct_feasible:
+                assert plan.feasible and plan.charge_stops == 0, soc
+
+    def test_low_soc_short_trip_reports_shortfall_not_direct(self):
+        plan = make_plan(soc_pct=3.0, dest_lat=12.99, dest_lon=77.63)
+        assert plan.direct_feasible is False
+        assert plan.direct_shortfall_km > 0
+        if plan.charge_stops == 0:
+            assert plan.feasible is False
+
+
 class TestOptimality:
     def test_dijkstra_single_stop_matches_brute_force(self):
         """The chosen charging stop must be the fastest single-stop option."""
@@ -143,15 +174,23 @@ class TestOptimality:
             d1 = haversine_km(start[0], start[1], hub.latitude, hub.longitude) * ROAD_FACTOR
             d2 = haversine_km(hub.latitude, hub.longitude, dest[0], dest[1]) * ROAD_FACTOR
             e1 = (d1 * wh / 1000.0) / usable * 100.0
+            e2 = (d2 * wh / 1000.0) / usable * 100.0
             if 30.0 - e1 < 1.0:
                 continue  # cannot reach this hub
-            t = (
-                d1 / URBAN_SPEED_KMH * 60.0
-                + _charge_min_for(30.0 - e1, 80.0, usable, hub)
-                + _queue_min_for(hub)
-                + d2 / URBAN_SPEED_KMH * 60.0
-            )
-            brute_best = min(brute_best, t)
+            arrival = 30.0 - e1
+            # Health-aware targets: the 80% taper cap, or just enough for the
+            # final hop + arrival margin (quantised like the planner's buckets).
+            just_enough = min(80.0, math.ceil(max(e2 + 1.0, arrival) / 2.0) * 2.0)
+            for target in {80.0, just_enough}:
+                if target < e2 + 1.0 or target <= arrival:
+                    continue
+                t = (
+                    d1 / URBAN_SPEED_KMH * 60.0
+                    + _charge_min_for(arrival, target, usable, hub)
+                    + _queue_min_for(hub)
+                    + d2 / URBAN_SPEED_KMH * 60.0
+                )
+                brute_best = min(brute_best, t)
 
         assert brute_best < float("inf")
         assert plan.total_min == pytest.approx(brute_best, abs=0.6)
