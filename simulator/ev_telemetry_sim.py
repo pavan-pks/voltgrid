@@ -174,18 +174,32 @@ class VehicleSimState:
         self.segment_lengths = compute_segment_lengths_km(self.current_waypoints)
         self.segment_idx = 0
         self.segment_progress_km = 0.0
+        _, _, detour_heading, _ = interpolate_along_route(
+            self.current_waypoints,
+            self.segment_lengths,
+            0,
+            0.0,
+        )
+        self.current_heading = detour_heading
         self.target_hub_id = hub.hub_id
         self.mode = "REROUTING"
         return True
 
     def start_next_mission(self) -> None:
-        """Chain the next delivery: new route starting at the current (delivery) spot.
+        """Chain the next delivery to any other delivery spot than the previous one.
 
-        The vehicle never respawns at the original corridor start.
+        If current SoC cannot complete the next job while staying above the 15%
+        reserve + 8% post-delivery escape floor, route to the best charging hub first.
         """
         self.mission_count += 1
-        dest_name, (dest_lat, dest_lon) = self._mission_rng.choice(DELIVERY_DESTINATIONS)
+        candidates = [
+            d for d in DELIVERY_DESTINATIONS
+            if haversine_km(self.current_lat, self.current_lon, d[1][0], d[1][1]) > 1.0
+        ] or DELIVERY_DESTINATIONS
+        dest_name, (dest_lat, dest_lon) = self._mission_rng.choice(candidates)
+        next_dest: Waypoint = (dest_lat, dest_lon)
         start: Waypoint = (self.current_lat, self.current_lon)
+
         try:
             from backend.charger_router import get_osrm_street_route
 
@@ -193,21 +207,66 @@ class VehicleSimState:
             waypoints = (
                 list(pts)
                 if len(pts) >= 2
-                else generate_detour_waypoints(start, (dest_lat, dest_lon), num_intermediate=8)
+                else generate_detour_waypoints(start, next_dest, num_intermediate=8)
             )
         except Exception:
-            waypoints = list(generate_detour_waypoints(start, (dest_lat, dest_lon), num_intermediate=8))
+            waypoints = list(generate_detour_waypoints(start, next_dest, num_intermediate=8))
         if not waypoints or waypoints[0] != start:
             waypoints.insert(0, start)
 
+        self.current_dest = next_dest
+        self.extra_remaining_km = 0.0
+        self.mission_complete = False
+
+        # Pre-job feasibility check: ensure we can finish the new job above 15% + escape buffer
+        seg_lens = compute_segment_lengths_km(waypoints)
+        next_route_km = sum(seg_lens)
+        wh_per_km = 145.0 * self.profile.wh_per_km_factor
+        usable_kwh = max(self.profile.battery_capacity_kwh * (self.soh_pct / 100.0), 1.0)
+        trip_energy_kwh = (next_route_km * wh_per_km) / 1000.0
+        proj_arr_soc = self.soc_pct - (trip_energy_kwh / usable_kwh) * 100.0
+
+        try:
+            from backend.charger_router import nearest_hub_distance_km, score_hubs_for_vehicle
+
+            escape_km = nearest_hub_distance_km(dest_lat, dest_lon)
+            escape_soc = ((escape_km * wh_per_km) / 1000.0 / usable_kwh) * 100.0
+            if proj_arr_soc < 15.0 or (proj_arr_soc - escape_soc) < 8.0:
+                effective_range = (usable_kwh * (self.soc_pct / 100.0) * 1000.0) / max(wh_per_km, 60.0)
+                scored = score_hubs_for_vehicle(
+                    self.current_lat,
+                    self.current_lon,
+                    effective_range,
+                    current_soc_pct=self.soc_pct,
+                    current_soh_pct=self.soh_pct,
+                    wh_per_km=wh_per_km,
+                    corridor_dest=self.current_dest,
+                    battery_capacity_kwh=self.profile.battery_capacity_kwh,
+                )
+                if scored and self.reroute_to_hub(scored[0]["hub_id"]):
+                    logger.info(
+                        "[%s] Pre-job charge needed before %s (proj arrival %.1f%%). Routing to %s.",
+                        self.profile.asset_id,
+                        dest_name,
+                        proj_arr_soc,
+                        scored[0]["hub_id"],
+                    )
+                    return
+        except Exception:
+            pass
+
         self.current_waypoints = waypoints
-        self.segment_lengths = compute_segment_lengths_km(self.current_waypoints)
+        self.segment_lengths = seg_lens
         self.segment_idx = 0
         self.segment_progress_km = 0.0
+        _, _, next_heading, _ = interpolate_along_route(
+            self.current_waypoints,
+            self.segment_lengths,
+            0,
+            0.0,
+        )
+        self.current_heading = next_heading
         self.mode = "DRIVING"
-        self.mission_complete = False
-        self.current_dest = (dest_lat, dest_lon)
-        self.extra_remaining_km = 0.0
         logger.info(
             "[%s] Delivery complete (drop #%d). New mission from delivery spot -> %s",
             self.profile.asset_id,
@@ -263,7 +322,8 @@ class VehicleSimState:
                 self.mode = "RESUMED"
                 self.is_charging = False
                 self.charging_power_kw = 0.0
-                # Route from charging hub to the current mission destination along real streets
+                self.target_hub_id = None
+                # Route from charging hub to the current mission destination along shortest OSRM streets
                 dest_lat, dest_lon = self.current_dest
                 try:
                     from backend.charger_router import get_osrm_street_route
@@ -284,6 +344,13 @@ class VehicleSimState:
                 self.segment_lengths = compute_segment_lengths_km(self.current_waypoints)
                 self.segment_idx = 0
                 self.segment_progress_km = 0.0
+                _, _, next_heading, _ = interpolate_along_route(
+                    self.current_waypoints,
+                    self.segment_lengths,
+                    0,
+                    0.0,
+                )
+                self.current_heading = next_heading
 
         # ---------------------------------------------------------
         # 2. State Machine: DRIVING OR REROUTING
@@ -295,9 +362,8 @@ class VehicleSimState:
             speed_wave = math.sin(self.tick_count * 0.25 + _stable_asset_phase(self.profile.asset_id))
             speed_kmh = round(max(14.0, self.profile.base_speed_kmh + 4.5 * speed_wave), 2)
 
-            # Demo pacing: 12x real-time — brisk, but each leg of the journey is
-            # still followable on the map.
-            distance_km = (speed_kmh / 3600.0) * dt_sec * 12.0
+            # Calm 8x pacing keeps 1-second interpolation tightly aligned with street curves
+            distance_km = (speed_kmh / 3600.0) * dt_sec * 8.0
 
             self._advance_route(distance_km)
 
@@ -407,11 +473,11 @@ class VehicleSimState:
                 self.segment_idx += 1
                 self.segment_progress_km = 0.0
                 if self.segment_idx >= len(self.segment_lengths):
+                    self.segment_idx = len(self.segment_lengths) - 1
                     if self.mode == "REROUTING":
                         return
                     # Delivery complete: stop at the endpoint; step() chains the
                     # next mission from this spot.
-                    self.segment_idx = len(self.segment_lengths) - 1
                     self.mission_complete = True
                     return
                 continue

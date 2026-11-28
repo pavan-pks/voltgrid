@@ -143,6 +143,7 @@ class TestVehicleSimState:
 
     def test_next_mission_starts_from_delivery_spot(self):
         state = VehicleSimState(profile=VEHICLE_PROFILES["EV_041"])
+        prev_dest = state.current_dest
         state._advance_route(1e9)
         spot = interpolate_along_route(
             state.current_waypoints,
@@ -154,7 +155,7 @@ class TestVehicleSimState:
         state.current_lat, state.current_lon = spot
         dests = {wp for _, wp in DELIVERY_DESTINATIONS}
 
-        state.step(1.0)  # chains the next mission from the delivery spot
+        state.step(1.0)  # chains the next mission from the delivery spot to another destination
 
         assert state.mission_count == 1
         assert state.mission_complete is False
@@ -162,6 +163,7 @@ class TestVehicleSimState:
         assert state.extra_remaining_km == 0.0
         assert state.current_waypoints[0] == spot
         assert state.current_dest in dests
+        assert state.current_dest != prev_dest
 
     def test_reset_to_profile_restores_mission_fields(self):
         state = VehicleSimState(profile=VEHICLE_PROFILES["EV_041"])

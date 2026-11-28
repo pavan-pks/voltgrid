@@ -161,6 +161,15 @@ export const App: React.FC = () => {
     });
   }, []);
 
+  // Keep selected vehicle's live route polylines and hub ETAs synced
+  useEffect(() => {
+    if (!selectedAssetId) return;
+    const id = window.setInterval(() => {
+      fetchVehicleDetail(selectedAssetId);
+    }, 3000);
+    return () => window.clearInterval(id);
+  }, [selectedAssetId, fetchVehicleDetail]);
+
   // Establish WebSocket connection with auto-reconnect (created exactly once;
   // handlers read current state via refs instead of re-creating the socket)
   useEffect(() => {
@@ -201,12 +210,18 @@ export const App: React.FC = () => {
             const data: EVTelemetry = payload.data;
             const previousState = fleetStateRef.current[assetId];
             fleetStateRef.current[assetId] = data.fleet_state;
-            setFleet((prev) => ({
-              ...prev,
-              [assetId]: data,
-            }));
-            // If vehicle state transitioned (e.g. into REROUTING or CHARGING), refresh geometry once without glitching
-            if (previousState !== data.fleet_state) {
+            let routeJumped = false;
+            setFleet((prev) => {
+              const prevRem = prev[assetId]?.location?.remaining_route_km ?? 0;
+              const nextRem = data.location?.remaining_route_km ?? 0;
+              routeJumped = nextRem - prevRem > 1.5;
+              return {
+                ...prev,
+                [assetId]: data,
+              };
+            });
+            // Refresh geometry immediately on state transition OR new chained route
+            if (previousState !== data.fleet_state || routeJumped) {
               if (assetId === selectedAssetIdRef.current) {
                 fetchVehicleDetail(assetId);
               }
@@ -287,7 +302,7 @@ export const App: React.FC = () => {
         throw new Error(`Reroute request failed: ${res.statusText}`);
       }
 
-      await fetchVehicleDetail(assetId, targetHubId);
+      await fetchVehicleDetail(assetId);
     } catch (err) {
       console.error('Failed to dispatch reroute:', err);
       alert('Failed to dispatch reroute command to Kafka.');

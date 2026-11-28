@@ -266,6 +266,7 @@ class EnrichmentPipeline:
         self.window_sec = window_sec
         self._samples: dict[str, deque[_SamplePoint]] = defaultdict(deque)
         self._last_ts: dict[str, float] = {}
+        self._aux_kw: dict[str, float] = {}
         self.rerouting_assets: set[str] = set()
 
     def set_rerouting(self, asset_id: str, active: bool) -> None:
@@ -279,6 +280,7 @@ class EnrichmentPipeline:
         """Clear rolling window state for an asset."""
         self._samples.pop(asset_id, None)
         self._last_ts.pop(asset_id, None)
+        self._aux_kw.pop(asset_id, None)
         self.rerouting_assets.discard(asset_id)
 
     def process(self, raw_payload: dict[str, Any]) -> dict[str, Any] | None:
@@ -318,6 +320,12 @@ class EnrichmentPipeline:
             speed_kmh=location["speed_kmh"],
             is_charging=charging["is_charging"],
         )
+        aux_power_kw = self._update_aux_power_kw(
+            asset_id=asset_id,
+            power_kw=power_kw,
+            speed_kmh=location["speed_kmh"],
+            is_charging=charging["is_charging"],
+        )
 
         effective_range_km = round(
             (usable_energy_kwh * 1000.0) / max(wh_per_km_rolling, MIN_WH_PER_KM), 2
@@ -328,6 +336,25 @@ class EnrichmentPipeline:
                 max(0.0, effective_range_km / max(location["remaining_route_km"], 0.1)),
             ),
             4,
+        )
+
+        # Dynamic safety reserve widens under heavy load, thermal stress, or battery aging
+        reserve_pct = 15.0
+        if wh_per_km_rolling >= 185.0:
+            reserve_pct += 2.0
+        if battery["battery_temp_max_c"] >= THERMAL_WATCH_TEMP_MAX_C or coolant_delta_c >= THERMAL_WATCH_COOLANT_DELTA_C:
+            reserve_pct += 2.0
+        if battery["state_of_health_pct"] <= 88.0:
+            reserve_pct += 1.0
+        dynamic_reserve_pct = round(min(20.0, reserve_pct), 1)
+
+        # Two-part trip energy projection: traction (distance * Wh/km) + auxiliary/HVAC (ETA * aux_kw)
+        eta_hours = location["remaining_route_km"] / max(location["speed_kmh"], 24.0)
+        trip_energy_kwh = (location["remaining_route_km"] * wh_per_km_rolling) / 1000.0 + eta_hours * aux_power_kw
+        pack_capacity_kwh = max(normalized["battery_capacity_kwh"] * (battery["state_of_health_pct"] / 100.0), 1.0)
+        projected_arrival_soc_pct = round(
+            max(0.0, battery["state_of_charge_pct"] - (trip_energy_kwh / pack_capacity_kwh) * 100.0),
+            2,
         )
 
         fleet_state = classify_fleet_state(
@@ -348,10 +375,28 @@ class EnrichmentPipeline:
         enriched["coolant_delta_c"] = coolant_delta_c
         enriched["usable_energy_kwh"] = usable_energy_kwh
         enriched["wh_per_km_rolling"] = wh_per_km_rolling
+        enriched["aux_power_kw"] = aux_power_kw
+        enriched["dynamic_reserve_pct"] = dynamic_reserve_pct
+        enriched["projected_arrival_soc_pct"] = projected_arrival_soc_pct
         enriched["effective_range_km"] = effective_range_km
         enriched["reachable_ratio"] = reachable_ratio
         enriched["fleet_state"] = fleet_state
         return enriched
+
+    def _update_aux_power_kw(
+        self,
+        *,
+        asset_id: str,
+        power_kw: float,
+        speed_kmh: float,
+        is_charging: bool,
+    ) -> float:
+        """Track cabin HVAC / auxiliary draw (kW) from idle periods or baseline."""
+        prev = self._aux_kw.get(asset_id, 1.2)
+        if not is_charging and speed_kmh < 2.0 and 0.2 <= power_kw <= 6.0:
+            prev = round(prev * 0.7 + power_kw * 0.3, 2)
+            self._aux_kw[asset_id] = prev
+        return prev
 
     def _update_rolling_wh_per_km(
         self,

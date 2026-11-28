@@ -63,7 +63,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span className="hidden sm:inline font-bold text-[15px] tracking-[-0.03em] text-ink">VoltGrid</span>
         </button>
 
-        <nav aria-label="Sections" className="flex items-center h-full space-x-2.5 sm:space-x-4 min-w-0 overflow-x-auto">
+        <nav aria-label="Sections" className="flex items-center h-full space-x-2.5 sm:space-x-4 min-w-0 overflow-hidden">
           {NAV_ITEMS.map((item) => {
             const isActive = activeView === item.id;
             return (
@@ -72,7 +72,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 type="button"
                 onClick={() => onChangeView(item.id)}
                 aria-current={isActive ? 'page' : undefined}
-                className={`h-full text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.08em] border-b-2 -mb-px transition-colors whitespace-nowrap ${
+                className={`h-full text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.08em] border-b-2 transition-colors whitespace-nowrap ${
                   isActive
                     ? 'text-ink border-accent'
                     : 'text-ink-3 border-transparent hover:text-ink'

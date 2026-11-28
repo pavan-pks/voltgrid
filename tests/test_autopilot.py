@@ -68,11 +68,16 @@ class TestDecideAction:
         assert decision.target_hub_id in CHARGING_HUBS_BY_ID
         assert "Range deficit" in decision.reason
 
-    def test_watch_state_triggers_dispatch(self):
-        decision = decide_action("EV_043", make_enriched(fleet_state="WATCH", soc=18.0))
+    def test_watch_state_triggers_dispatch_when_below_reserve(self):
+        decision = decide_action("EV_043", make_enriched(fleet_state="WATCH", soc=18.0, remaining_km=12.0))
         assert decision is not None
         assert decision.target_hub_id in CHARGING_HUBS_BY_ID
         assert "Low battery" in decision.reason
+
+    def test_finishes_trip_first_when_arrival_above_reserve(self):
+        # At 22% SoC with 3 km left, projected arrival is ~20.5% (>= 15% reserve), so finish first
+        decision = decide_action("EV_043", make_enriched(fleet_state="WATCH", soc=22.0, remaining_km=3.0))
+        assert decision is None
 
     def test_thermal_critical_picks_nearest_hub(self):
         decision = decide_action(

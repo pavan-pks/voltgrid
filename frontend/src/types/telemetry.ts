@@ -101,5 +101,6 @@ export interface VehicleDetailResponse {
   corridor_name: string;
   telemetry: EVTelemetry;
   scored_hubs: ChargingHub[];
+  target_hub_id?: string | null;
   polylines: RoutePolylines;
 }

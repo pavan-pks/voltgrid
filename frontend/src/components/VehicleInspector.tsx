@@ -24,6 +24,8 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
 }) => {
   const [selectedHubId, setSelectedHubId] = useState<string | null>(null);
   const [rerouteSuccess, setRerouteSuccess] = useState<boolean>(false);
+  const [showAllHubs, setShowAllHubs] = useState<boolean>(false);
+  const [showJourney, setShowJourney] = useState<boolean>(false);
   const [showTechDetails, setShowTechDetails] = useState<boolean>(false);
 
   if (!assetId || (!detail && !telemetry)) {
@@ -61,8 +63,10 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
   const journeyLegLabel = (km: number) => `${km.toFixed(1)} km · ${journeyDriveMin(km)} min`;
   const detourKm = pathLengthKm(detail?.polylines?.detour?.coordinates);
   const contKm = pathLengthKm(detail?.polylines?.continuation?.coordinates);
-  const journeyHub = activeHubId ? hubs.find((h) => h.hub_id === activeHubId) : topHub;
-  const hasChargeBranch = detourKm > 0 && !!journeyHub;
+  const effectiveHubId =
+    (isReroutingState || isCharging ? detail?.target_hub_id : null) || activeHubId;
+  const journeyHub = effectiveHubId ? hubs.find((h) => h.hub_id === effectiveHubId) : topHub;
+  const hasChargeBranch = (detourKm > 0 || isReroutingState || isCharging) && !!journeyHub;
   const queueMin = journeyHub?.queue_wait_min ?? 0;
 
   const handleRerouteClick = async () => {
@@ -173,76 +177,25 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
           </div>
         </div>
 
-        {/* Journey */}
-        <div className="px-4 py-3 border-b border-line">
-          <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-3 mb-3">
-            Journey
-          </div>
-          <div>
-            {/* Stage: current position */}
-            <div className="flex items-center gap-2.5">
-              <span className="w-2.5 h-2.5 rounded-full border-2 border-ink bg-surface shrink-0" />
-              <span className="text-[12px] font-semibold text-ink">Now</span>
-            </div>
-
-            {/* Leg: drive to the charge stop (or straight to the dock) */}
-            <div className="flex items-center gap-2.5 h-6">
-              <span className="w-2.5 flex justify-center self-stretch shrink-0">
-                <span className="w-px h-full bg-line" />
-              </span>
-              <span className="font-mono text-[10px] text-ink-3">
-                Drive {hasChargeBranch ? journeyLegLabel(journeyHub?.distance_km ?? 0) : journeyLegLabel(remainingRoute)}
-              </span>
-            </div>
-
-            {hasChargeBranch && journeyHub ? (
-              <>
-                {/* Stage: charging stop */}
-                <div className="flex items-center gap-2.5">
-                  <span className="w-2.5 h-2.5 rounded-full border-2 border-accent bg-accent shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-[12px] font-semibold text-ink truncate">{journeyHub.name}</div>
-                    <div className="text-[10px] text-ok">
-                      Charge to 80% · {journeyHub.est_charge_min ?? '—'} min
-                      {queueMin > 0 ? ` · queue ${queueMin} min` : ''}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Leg: charge stop to delivery dock */}
-                <div className="flex items-center gap-2.5 h-6">
-                  <span className="w-2.5 flex justify-center self-stretch shrink-0">
-                    <span className="w-px h-full bg-line" />
-                  </span>
-                  <span className="font-mono text-[10px] text-ink-3">Drive {journeyLegLabel(contKm)}</span>
-                </div>
-              </>
-            ) : null}
-
-            {/* Stage: delivery */}
-            <div className="flex items-center gap-2.5">
-              <span className="w-2.5 h-2.5 rounded-full border-2 border-ink bg-ink shrink-0" />
-              <div className="min-w-0">
-                <div className="text-[12px] font-semibold text-ink truncate">Delivery dock</div>
-                <div className="text-[10px] text-ink-3 truncate">
-                  {detail?.corridor_name || 'Bengaluru corridor'}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Charging hubs */}
-        <div className="px-4 py-3">
-          <div className="flex items-center justify-between mb-2">
+        {/* Recommended charger */}
+        <div className="px-4 py-3 border-b border-line space-y-2.5">
+          <div className="flex items-center justify-between">
             <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-3">
-              Charging hubs
+              Recommended charger
             </span>
-            <span className="text-[10px] text-ink-3">Ranked by total delay</span>
+            {hubs.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setShowAllHubs((prev) => !prev)}
+                className="text-[10px] font-medium text-accent hover:underline"
+              >
+                {showAllHubs ? 'Show best only' : `Compare all (${hubs.length})`}
+              </button>
+            )}
           </div>
 
-          <div className="space-y-1">
-            {hubs.map((hub, idx) => {
+          <div className="space-y-1.5">
+            {(showAllHubs ? hubs : hubs.slice(0, 1)).map((hub, idx) => {
               const isSelected = activeHubId === hub.hub_id;
               return (
                 <div
@@ -251,7 +204,7 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
                     setSelectedHubId(hub.hub_id);
                     onPreviewHub?.(hub.hub_id);
                   }}
-                  className={`px-2.5 py-1.5 rounded border cursor-pointer transition-colors ${
+                  className={`px-3 py-2 rounded border cursor-pointer transition-colors ${
                     isSelected
                       ? 'border-accent bg-accent-soft'
                       : 'border-line bg-surface hover:border-line-strong'
@@ -259,17 +212,19 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex items-center space-x-2 min-w-0">
-                      <span className="font-mono text-[10px] text-ink-3 w-3">{idx + 1}</span>
-                      <span className="text-[12px] font-medium text-ink truncate">{hub.name}</span>
+                      {showAllHubs && (
+                        <span className="font-mono text-[10px] text-ink-3 w-3">{idx + 1}</span>
+                      )}
+                      <span className="text-[12px] font-semibold text-ink truncate">{hub.name}</span>
                     </div>
                     <span className="font-mono text-[11px] tabular-nums text-ink-2 shrink-0 ml-2">
                       {hub.distance_km?.toFixed(1)} km
                     </span>
                   </div>
-                  <div className="flex items-center justify-between mt-0.5 pl-5 font-mono text-[10px] tabular-nums text-ink-3">
+                  <div className="flex items-center justify-between mt-1 font-mono text-[10px] tabular-nums text-ink-3">
                     <span>Arrive {hub.arr_soc_pct?.toFixed(0) ?? '—'}%</span>
                     <span>Charge {hub.est_charge_min ?? '—'} min</span>
-                    <span>{hub.available_ports} ports free</span>
+                    <span>{hub.available_ports} free</span>
                   </div>
                 </div>
               );
@@ -280,7 +235,7 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
           <button
             onClick={handleRerouteClick}
             disabled={isRerouting || isCharging || !activeHubId}
-            className={`w-full h-10 mt-3 rounded text-[12px] font-semibold flex items-center justify-center space-x-2 transition-colors disabled:opacity-50 ${
+            className={`w-full h-9 rounded text-[12px] font-semibold flex items-center justify-center space-x-2 transition-colors disabled:opacity-50 ${
               isCharging
                 ? 'bg-surface-2 text-ink-3 cursor-not-allowed'
                 : hasAlert || isReroutingState
@@ -301,11 +256,76 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
           </button>
         </div>
 
+        {/* Collapsible Journey */}
+        <div className="px-4 border-b border-line">
+          <button
+            onClick={() => setShowJourney(!showJourney)}
+            className="w-full flex items-center justify-between py-2.5 text-[11px] font-semibold text-ink-2 hover:text-ink"
+          >
+            <span className="uppercase tracking-[0.08em]">Route &amp; stops</span>
+            {showJourney ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
+          {showJourney && (
+            <div className="pb-3">
+              {/* Stage: current position */}
+              <div className="flex items-center gap-2.5">
+                <span className="w-2.5 h-2.5 rounded-full border-2 border-ink bg-surface shrink-0" />
+                <span className="text-[12px] font-semibold text-ink">Now</span>
+              </div>
+
+              {/* Leg: drive to the charge stop (or straight to the dock) */}
+              <div className="flex items-center gap-2.5 h-6">
+                <span className="w-2.5 flex justify-center self-stretch shrink-0">
+                  <span className="w-px h-full bg-line" />
+                </span>
+                <span className="font-mono text-[10px] text-ink-3">
+                  Drive {hasChargeBranch ? journeyLegLabel(journeyHub?.distance_km ?? 0) : journeyLegLabel(remainingRoute)}
+                </span>
+              </div>
+
+              {hasChargeBranch && journeyHub ? (
+                <>
+                  {/* Stage: charging stop */}
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-2.5 h-2.5 rounded-full border-2 border-accent bg-accent shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-[12px] font-semibold text-ink truncate">{journeyHub.name}</div>
+                      <div className="text-[10px] text-ok">
+                        Charge to 80% · {journeyHub.est_charge_min ?? '—'} min
+                        {queueMin > 0 ? ` · queue ${queueMin} min` : ''}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Leg: charge stop to delivery dock */}
+                  <div className="flex items-center gap-2.5 h-6">
+                    <span className="w-2.5 flex justify-center self-stretch shrink-0">
+                      <span className="w-px h-full bg-line" />
+                    </span>
+                    <span className="font-mono text-[10px] text-ink-3">Drive {journeyLegLabel(contKm)}</span>
+                  </div>
+                </>
+              ) : null}
+
+              {/* Stage: delivery */}
+              <div className="flex items-center gap-2.5">
+                <span className="w-2.5 h-2.5 rounded-full border-2 border-ink bg-ink shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[12px] font-semibold text-ink truncate">Delivery dock</div>
+                  <div className="text-[10px] text-ink-3 truncate">
+                    {detail?.corridor_name || 'Bengaluru corridor'}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
         {/* Technical details */}
         <div className="px-4 pb-4">
           <button
             onClick={() => setShowTechDetails(!showTechDetails)}
-            className="w-full flex items-center justify-between py-2 border-t border-line text-[11px] font-semibold text-ink-2 hover:text-ink"
+            className="w-full flex items-center justify-between py-2.5 text-[11px] font-semibold text-ink-2 hover:text-ink"
           >
             <span className="uppercase tracking-[0.08em]">Battery &amp; telemetry details</span>
             {showTechDetails ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}

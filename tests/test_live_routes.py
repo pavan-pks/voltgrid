@@ -147,10 +147,19 @@ class TestChargeBranchConditional:
         assert polys["continuation"]["coordinates"] == []
         assert len(polys["reachable"]["coordinates"]) >= 2
 
-    def test_range_deficit_gets_charge_branch(self):
+    def test_range_deficit_delivery_shows_delivery_path_only(self):
         polys = self._detail(_telemetry("EV_041", 12.950, 77.610, remaining_km=120.0))
+        assert len(polys["reachable"]["coordinates"]) >= 2
+        assert polys["detour"]["coordinates"] == []
+        assert polys["continuation"]["coordinates"] == []
+
+    def test_rerouting_shows_only_charging_path(self):
+        t = _telemetry("EV_041", 12.950, 77.610, remaining_km=4.0)
+        t["fleet_state"] = "REROUTING"
+        polys = self._detail(t)
         assert len(polys["detour"]["coordinates"]) >= 2
-        assert len(polys["continuation"]["coordinates"]) >= 2
+        assert polys["reachable"]["coordinates"] == []
+        assert polys["shortfall"]["coordinates"] == []
 
     def test_hub_preview_forces_charge_branch(self):
         polys = self._detail(_telemetry("EV_041", 12.950, 77.610, remaining_km=4.0), query="?hub_id=HUB_02")

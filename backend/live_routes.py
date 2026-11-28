@@ -19,11 +19,17 @@ Waypoint = Tuple[float, float]
 
 
 class LiveRoute:
-    __slots__ = ("waypoints", "dest")
+    __slots__ = ("waypoints", "dest", "target_hub_id")
 
-    def __init__(self, waypoints: List[Waypoint], dest: Optional[Waypoint]) -> None:
+    def __init__(
+        self,
+        waypoints: List[Waypoint],
+        dest: Optional[Waypoint],
+        target_hub_id: Optional[str] = None,
+    ) -> None:
         self.waypoints = waypoints
         self.dest = dest
+        self.target_hub_id = target_hub_id
 
 
 _lock = threading.Lock()
@@ -34,6 +40,7 @@ def set_route(
     asset_id: str,
     waypoints: List[Tuple[float, float]],
     dest: Optional[Tuple[float, float]] = None,
+    target_hub_id: Optional[str] = None,
 ) -> None:
     """Record the route a vehicle is currently following (copied, rounded)."""
     pts: List[Waypoint] = [
@@ -45,7 +52,7 @@ def set_route(
     if dest is not None:
         dest_pt = (round(float(dest[0]), 6), round(float(dest[1]), 6))
     with _lock:
-        _routes[asset_id] = LiveRoute(pts, dest_pt)
+        _routes[asset_id] = LiveRoute(pts, dest_pt, target_hub_id)
 
 
 def get_route(asset_id: str) -> Optional[LiveRoute]:
@@ -54,7 +61,7 @@ def get_route(asset_id: str) -> Optional[LiveRoute]:
         route = _routes.get(asset_id)
     if route is None:
         return None
-    return LiveRoute(list(route.waypoints), route.dest)
+    return LiveRoute(list(route.waypoints), route.dest, route.target_hub_id)
 
 
 def clear_routes() -> None:

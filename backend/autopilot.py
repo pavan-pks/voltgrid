@@ -24,13 +24,16 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
-from backend.charger_router import score_hubs_for_vehicle
+from backend.charger_router import nearest_hub_distance_km, score_hubs_for_vehicle
+from backend.live_routes import get_route as get_live_route
 
 logger = logging.getLogger("voltgrid.autopilot")
 
 # How long to wait before re-dispatching the same asset (seconds). Long enough
 # that a van which just left a charger is not immediately sent back.
 DEFAULT_COOLDOWN_SEC: float = 60.0
+BASE_ARRIVAL_RESERVE_PCT: float = 15.0
+POST_DELIVERY_ESCAPE_FLOOR_PCT: float = 8.0
 
 _lock = threading.Lock()
 _enabled: bool = True
@@ -93,6 +96,7 @@ def decide_action(asset_id: str, enriched: dict[str, Any]) -> Optional[Autopilot
     capacity_kwh = float(enriched.get("battery_capacity_kwh") or 40.5)
     wh_per_km = float(enriched.get("wh_per_km_rolling") or 145.0)
     soh = float(battery.get("state_of_health_pct", 100.0))
+    speed_kmh = float(location.get("speed_kmh") or 30.0)
 
     # Arrived (or about to): let the charge/mission-chaining handoff take over.
     if remaining_route_km <= 0.5:
@@ -102,8 +106,7 @@ def decide_action(asset_id: str, enriched: dict[str, Any]) -> Optional[Autopilot
     coolant_delta_c = float(enriched.get("coolant_delta_c") or 0.0)
     thermal_issue = temp_max_c >= 42.0 or coolant_delta_c >= 5.5
 
-    # Thermal stress (critical, or WATCH driven by temperature) -> nearest hub
-    # for active cooling on the DC charger.
+    # 1. Thermal emergency override: never wait until delivery end when overheating.
     if fleet_state == "CRITICAL_THERMAL" or (fleet_state == "WATCH" and thermal_issue):
         hub = _nearest_hub(lat, lon)
         if not hub:
@@ -118,12 +121,44 @@ def decide_action(asset_id: str, enriched: dict[str, Any]) -> Optional[Autopilot
             ),
         )
 
-    range_deficit = (
-        effective_range_km + 0.5 < remaining_route_km
-        or fleet_state == "CRITICAL_RANGE"
-        or (fleet_state == "WATCH" and soc <= 22.0)
+    # Resolve the van's actual destination for corridor-aware detour & escape checks.
+    live_route = get_live_route(asset_id)
+    corridor_dest = live_route.dest if live_route and live_route.dest else None
+
+    # 2. Trip feasibility check: 15% dynamic reserve + post-delivery escape buffer.
+    reserve_pct = float(enriched.get("dynamic_reserve_pct") or BASE_ARRIVAL_RESERVE_PCT)
+    if "projected_arrival_soc_pct" in enriched:
+        projected_arrival_soc = float(enriched["projected_arrival_soc_pct"])
+    else:
+        usable_kwh = max(capacity_kwh * (soh / 100.0), 1.0)
+        aux_kw = float(enriched.get("aux_power_kw") or 1.2)
+        eta_hours = remaining_route_km / max(speed_kmh, 24.0)
+        trip_energy_kwh = (remaining_route_km * wh_per_km) / 1000.0 + eta_hours * aux_kw
+        projected_arrival_soc = max(0.0, soc - (trip_energy_kwh / usable_kwh) * 100.0)
+
+    escape_soc_pct = 0.0
+    if corridor_dest is not None:
+        usable_kwh = max(capacity_kwh * (soh / 100.0), 1.0)
+        escape_km = nearest_hub_distance_km(corridor_dest[0], corridor_dest[1])
+        escape_soc_pct = ((escape_km * wh_per_km) / 1000.0 / usable_kwh) * 100.0
+
+    can_finish_safely = (
+        projected_arrival_soc >= reserve_pct
+        and (projected_arrival_soc - escape_soc_pct) >= 5.0
+        and effective_range_km >= remaining_route_km
     )
-    if not range_deficit:
+
+    if can_finish_safely:
+        return None
+
+    # Autopilot only intervenes to prevent a dead-battery / stranding situation.
+    needs_charge = (
+        projected_arrival_soc < reserve_pct
+        or (projected_arrival_soc - escape_soc_pct) < 5.0
+        or effective_range_km + 0.5 < remaining_route_km
+        or fleet_state == "CRITICAL_RANGE"
+    )
+    if not needs_charge:
         return None
 
     scored = score_hubs_for_vehicle(
@@ -133,18 +168,33 @@ def decide_action(asset_id: str, enriched: dict[str, Any]) -> Optional[Autopilot
         current_soc_pct=soc,
         current_soh_pct=soh,
         wh_per_km=wh_per_km,
+        corridor_dest=corridor_dest,
         battery_capacity_kwh=capacity_kwh,
     )
     if not scored:
         return None
-    best = scored[0]
-    if effective_range_km + 0.5 < remaining_route_km:
-        reason = (
-            f"Range deficit: {effective_range_km:.0f} km range for "
-            f"{remaining_route_km:.0f} km remaining -> best hub {best['name']}"
-        )
+
+    reachable = [h for h in scored if h.get("is_reachable")]
+    if reachable:
+        best = reachable[0]
+        if effective_range_km + 0.5 < remaining_route_km:
+            reason = (
+                f"Range deficit: {effective_range_km:.0f} km range for {remaining_route_km:.0f} km "
+                f"(proj {projected_arrival_soc:.0f}% < {reserve_pct:.0f}% reserve) -> {best['name']}"
+            )
+        else:
+            reason = (
+                f"Low battery ({soc:.0f}% SoC, proj {projected_arrival_soc:.0f}% at dock < {reserve_pct:.0f}%): "
+                f"en-route charge at {best['name']}"
+            )
     else:
-        reason = f"Low battery ({soc:.0f}% SoC): topping up at best hub {best['name']}"
+        # Emergency limp fallback: pick closest hub by distance if none meets 5% floor
+        best = min(scored, key=lambda h: h.get("distance_km", 0.0))
+        reason = (
+            f"Zero-margin emergency ({soc:.0f}% SoC): "
+            f"proceed to closest hub {best['name']}"
+        )
+
     return AutopilotDecision(
         asset_id=asset_id,
         action="REROUTE_TO_CHARGER",
@@ -199,6 +249,11 @@ class Autopilot:
             decision.reason,
         )
         return decision
+
+    def mark_manual_dispatch(self, asset_id: str) -> None:
+        """Refresh cooldown when a human operator dispatches a manual reroute."""
+        with self._lock:
+            self._last_dispatch[asset_id] = time.monotonic()
 
     def reset(self) -> None:
         with self._lock:

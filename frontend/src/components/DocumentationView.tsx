@@ -316,52 +316,49 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-6">
                 <div className="space-y-1.5">
-                  <div className="font-semibold text-[14px] text-ink">Fleet-state classification</div>
+                  <div className="font-semibold text-[14px] text-ink">15% Reserve &amp; Escape Buffer</div>
                   <p className="text-[12px] text-ink-2 leading-relaxed">
-                    Every enriched tick is classified deterministically:{' '}
-                    <span className="font-mono text-ink">ON_ROUTE</span> (healthy),{' '}
-                    <span className="font-mono text-ink">WATCH</span> (temp ≥ 42°C, coolant delta ≥
-                    5.5°C, SoC ≤ 22%, or range below the remaining trip),{' '}
-                    <span className="font-mono text-ink">CRITICAL_RANGE</span> /{' '}
-                    <span className="font-mono text-ink">CRITICAL_THERMAL</span> when a limit is
-                    crossed hard, plus <span className="font-mono text-ink">CHARGING</span> and{' '}
-                    <span className="font-mono text-ink">REROUTING</span> while a plan executes.
+                    Instead of diverting mid-trip at an arbitrary percentage, VoltGrid projects
+                    arrival SoC at the delivery dock using{' '}
+                    <span className="font-mono text-ink">traction Wh/km + aux_power_kw × ETA</span>.
+                    If the van arrives with at least{' '}
+                    <strong className="text-ink">15% SoC</strong> and retains an{' '}
+                    <strong className="text-ink">8% post-delivery escape margin</strong> to reach
+                    the nearest charger afterward, it completes the delivery first.
                   </p>
                 </div>
 
                 <div className="space-y-1.5">
-                  <div className="font-semibold text-[14px] text-ink">Hub score (MCDA)</div>
+                  <div className="font-semibold text-[14px] text-ink">Load &amp; Drain-Aware Reserve</div>
                   <p className="text-[12px] text-ink-2 leading-relaxed">
-                    For each hub the model computes arrival SoC from physics-based consumption, then{' '}
-                    <span className="font-mono text-ink">
-                      J = detour_min + charge_min + queue_min
-                    </span>
-                    : street detour overhead at 36 km/h urban average, replenishment time to 80% at
-                    the station's kW rating, and a queue heuristic from free-port scarcity. Hubs that
-                    cannot be reached on the remaining range get +1000, so they sink to the bottom.
+                    Heavy cargo loads, stop-and-go traffic, cabin HVAC draw, and battery aging
+                    raise consumption. When rolling draw exceeds{' '}
+                    <span className="font-mono text-ink">185 Wh/km</span>, pack temperature hits{' '}
+                    <span className="font-mono text-ink">42°C+</span>, or SoH drops below{' '}
+                    <span className="font-mono text-ink">88%</span>, the safety reserve automatically
+                    widens up to <strong className="text-ink">20%</strong>.
                   </p>
                 </div>
 
                 <div className="space-y-1.5">
-                  <div className="font-semibold text-[14px] text-ink">Autopilot rules</div>
+                  <div className="font-semibold text-[14px] text-ink">Autopilot &amp; Thermal Override</div>
                   <p className="text-[12px] text-ink-2 leading-relaxed">
-                    With Autopilot on, every tick is evaluated per van: thermal stress routes to the{' '}
-                    <strong className="text-ink">nearest</strong> hub for active cooling; a range
-                    deficit or low SoC routes to the <strong className="text-ink">best-scored</strong>{' '}
-                    hub. Vans already rerouting or charging are left alone, and a 60-second per-van
-                    cooldown prevents churn. The operator can toggle Autopilot at any time and still
-                    override manually.
+                    Thermal emergencies (<span className="font-mono text-ink">CRITICAL_THERMAL</span>)
+                    always override delivery priority and route immediately to the nearest DC charger
+                    for active cooling. For range deficits, Autopilot ranks hubs using{' '}
+                    <span className="font-mono text-ink">J = detour_min + charge_min + queue_min</span>{' '}
+                    toward the van&apos;s actual destination and caps fast-charging at{' '}
+                    <strong className="text-ink">80% SoC</strong> to avoid the slow CV taper.
                   </p>
                 </div>
 
                 <div className="space-y-1.5">
-                  <div className="font-semibold text-[14px] text-ink">Journey &amp; chained missions</div>
+                  <div className="font-semibold text-[14px] text-ink">Continuous Delivery Chaining</div>
                   <p className="text-[12px] text-ink-2 leading-relaxed">
-                    Each trip is a journey of stages shown in the inspector: drive to the charge
-                    stop (or straight to the dock when range covers the trip), charge to 80% with
-                    any queue delay, then the green continuation leg to the delivery dock. After a
-                    drop the van starts its next mission <strong className="text-ink">from the
-                    delivery spot itself</strong> — it never teleports back to the route origin.
+                    Upon completing a delivery, each van automatically accepts its next job to a
+                    different Bengaluru destination directly from its current spot. Before
+                    departing, a pre-job feasibility check verifies whether it can finish the new
+                    leg above reserve; if not, it charges at the optimal nearby hub first.
                   </p>
                 </div>
               </div>

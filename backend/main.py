@@ -180,24 +180,29 @@ def get_vehicle_detail(asset_id: str, hub_id: Optional[str] = None) -> Dict[str,
         corridor_dest=corridor_dest,
         battery_capacity_kwh=battery_capacity_kwh,
     )
-    # The charging branch (detour + continuation) is drawn only when a charge
-    # stop is actually needed — or when the operator explicitly previews a hub.
-    remaining_route_km = float(loc.get("remaining_route_km", 0.0))
+    # Show only the active path:
+    # - Heading to delivery: show delivery path (reachable/shortfall), plus detour only on explicit hub_id preview.
+    # - Heading to charger (REROUTING / CHARGING): show detour to that hub + continuation from hub to delivery dock.
     fleet_state = str(telemetry.get("fleet_state") or "")
-    needs_charge_stop = (
-        effective_range + 0.5 < remaining_route_km
-        or fleet_state in ("WATCH", "CRITICAL_RANGE", "CRITICAL_THERMAL", "REROUTING")
+    is_charging_leg = fleet_state in ("REROUTING", "CHARGING")
+    active_hub_id = (
+        (live_route.target_hub_id if live_route else None)
+        or telemetry.get("charging", {}).get("charging_station_id")
     )
-    if hub_id or needs_charge_stop:
+
+    if hub_id:
+        recommended_hub = next((h for h in scored_hubs if h["hub_id"] == hub_id.upper().strip()), None) or (
+            scored_hubs[0] if scored_hubs else None
+        )
+    elif is_charging_leg:
         recommended_hub = (
-            next((h for h in scored_hubs if h["hub_id"] == hub_id.upper().strip()), None)
-            if hub_id
+            next((h for h in scored_hubs if h["hub_id"] == active_hub_id), None)
+            if active_hub_id
             else None
         ) or (scored_hubs[0] if scored_hubs else None)
     else:
         recommended_hub = None
 
-    # Generate split color-coded polylines along the live route (or corridor)
     polylines = build_split_polylines(
         current_lat=curr_lat,
         current_lon=curr_lon,
@@ -206,11 +211,23 @@ def get_vehicle_detail(asset_id: str, hub_id: Optional[str] = None) -> Dict[str,
         recommended_hub=recommended_hub,
     )
 
+    if is_charging_leg and not hub_id:
+        detour_path = polylines["detour"]["coordinates"]
+        if len(detour_path) < 2:
+            detour_path = polylines["reachable"]["coordinates"] + polylines["shortfall"]["coordinates"]
+        polylines = {
+            "reachable": {"color": "#2563EB", "coordinates": []},
+            "shortfall": {"color": "#94A3B8", "coordinates": []},
+            "detour": {"color": "#D97706", "coordinates": detour_path},
+            "continuation": polylines["continuation"],
+        }
+
     return {
         "asset_id": asset_id,
         "corridor_name": profile.corridor_name,
         "telemetry": telemetry,
         "scored_hubs": scored_hubs,
+        "target_hub_id": recommended_hub["hub_id"] if recommended_hub else active_hub_id,
         "polylines": polylines,
     }
 

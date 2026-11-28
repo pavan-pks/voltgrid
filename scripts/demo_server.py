@@ -56,6 +56,9 @@ def _dispatch_decision(decision: AutopilotDecision) -> bool:
         return state.reroute_to_hub(decision.target_hub_id)
 
 
+_autopilot = Autopilot(dispatch=_dispatch_decision)
+
+
 def install_demo_dispatch() -> None:
     """Route the console's dispatch endpoints straight into the simulators.
 
@@ -74,12 +77,20 @@ def install_demo_dispatch() -> None:
         with _sim_lock:
             state = _sim_states.get(asset_id)
             ok = state.reroute_to_hub(target_hub_id) if state else False
+            if ok and state is not None:
+                set_live_route(asset_id, state.current_waypoints, state.current_dest, state.target_hub_id)
+                with kc.state_lock:
+                    if asset_id in kc.fleet_state:
+                        kc.fleet_state[asset_id]["fleet_state"] = "REROUTING"
+        if ok:
+            _autopilot.mark_manual_dispatch(asset_id)
         return ok, cmd
 
     def _reset() -> tuple[bool, Dict[str, Any]]:
         with _sim_lock:
             for state in _sim_states.values():
                 state.reset_to_profile()
+        _autopilot.reset()
         logger.info("Demo simulation reset to initial corridor states.")
         return True, {"command_type": "RESET_DEMO"}
 
@@ -90,7 +101,7 @@ def install_demo_dispatch() -> None:
 def _feed_loop() -> None:
     pipeline = EnrichmentPipeline(window_sec=20.0)
     evaluator = AlertEvaluator()
-    autopilot = Autopilot(dispatch=_dispatch_decision)
+    autopilot = _autopilot
 
     logger.info("Demo telemetry feed started for %d vehicles (autopilot on).", len(_sim_states))
 
@@ -105,7 +116,12 @@ def _feed_loop() -> None:
                 is_rerouting = sim_state.mode == "REROUTING"
                 # Publish the exact route the vehicle is following so the map
                 # draws the real path (mission, detour, or post-charge leg).
-                set_live_route(asset_id, sim_state.current_waypoints, sim_state.current_dest)
+                set_live_route(
+                    asset_id,
+                    sim_state.current_waypoints,
+                    sim_state.current_dest,
+                    sim_state.target_hub_id if sim_state.mode in ("REROUTING", "CHARGING") else None,
+                )
             pipeline.set_rerouting(asset_id, is_rerouting)
             enriched = pipeline.process(raw)
             if enriched is None:

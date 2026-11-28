@@ -66,6 +66,13 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return round(r_km * c, 3)
 
 
+def nearest_hub_distance_km(lat: float, lon: float) -> float:
+    """Return great-circle distance in km from (lat, lon) to the closest charging hub."""
+    if not CHARGING_HUBS:
+        return 0.0
+    return min(haversine_km(lat, lon, hub.latitude, hub.longitude) for hub in CHARGING_HUBS)
+
+
 def get_osrm_street_route(lat1: float, lon1: float, lat2: float, lon2: float) -> List[Waypoint]:
     """Fetch exact turn-by-turn road geometry from OSRM driving engine with bounded in-memory LRU caching."""
     key = (round(lat1, 4), round(lon1, 4), round(lat2, 4), round(lon2, 4))
