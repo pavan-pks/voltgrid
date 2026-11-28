@@ -18,6 +18,7 @@ from backend.charger_router import (
     CHARGING_HUBS,
     CHARGING_HUBS_BY_ID,
     build_split_polylines,
+    get_osrm_street_route,
     score_hubs_for_vehicle,
 )
 from backend.kafka_consumer import (
@@ -238,11 +239,34 @@ def get_vehicle_detail(asset_id: str, hub_id: Optional[str] = None) -> Dict[str,
         # driven detour. Only fall back to the OSRM solve when no live slice exists.
         driven_path = polylines["reachable"]["coordinates"] + polylines["shortfall"]["coordinates"]
         detour_path = driven_path if len(driven_path) >= 2 else polylines["detour"]["coordinates"]
+
+        # The green "after charging -> delivery dock" leg is always shown while
+        # headed to a charger. build_split_polylines cannot produce it here: on a
+        # reroute the corridor's last waypoint IS the hub, so it treats the hub as
+        # the destination and skips hub -> dock. Compute it from the real mission
+        # destination instead.
+        cont_path = polylines["continuation"]["coordinates"]
+        if len(cont_path) < 2 and corridor_dest is not None:
+            hub_pt: Optional[tuple] = None
+            if active_hub_id:
+                hub = CHARGING_HUBS_BY_ID.get(active_hub_id)
+                if hub is not None:
+                    hub_pt = (float(hub.latitude), float(hub.longitude))
+            if hub_pt is None and len(detour_path) >= 2:
+                hub_pt = (float(detour_path[-1][0]), float(detour_path[-1][1]))
+            if hub_pt is not None and (
+                abs(hub_pt[0] - corridor_dest[0]) > 1e-4 or abs(hub_pt[1] - corridor_dest[1]) > 1e-4
+            ):
+                try:
+                    cont_path = get_osrm_street_route(hub_pt[0], hub_pt[1], corridor_dest[0], corridor_dest[1])
+                except Exception:
+                    cont_path = [hub_pt, (float(corridor_dest[0]), float(corridor_dest[1]))]
+
         polylines = {
             "reachable": {"color": "#2563EB", "coordinates": []},
             "shortfall": {"color": "#94A3B8", "coordinates": []},
             "detour": {"color": "#D97706", "coordinates": detour_path},
-            "continuation": polylines["continuation"],
+            "continuation": {"color": "#16A34A", "coordinates": cont_path},
         }
     elif journey and not hub_id and journey.get("charge_stops", 0) > 0:
         # The optimal plan needs charging: show the PLANNED charging branch —
