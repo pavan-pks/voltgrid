@@ -1,14 +1,5 @@
 import React, { useState } from 'react';
-import {
-  X,
-  Zap,
-  Navigation,
-  CheckCircle,
-  AlertTriangle,
-  ChevronDown,
-  ChevronUp,
-  BatteryCharging,
-} from 'lucide-react';
+import { X, CheckCircle, ChevronDown, ChevronUp } from 'lucide-react';
 import { EVTelemetry, VehicleDetailResponse } from '../types/telemetry';
 
 interface VehicleInspectorProps {
@@ -74,125 +65,113 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
     }
   };
 
+  const status = (() => {
+    if (live?.fleet_state === 'CRITICAL_THERMAL') {
+      return {
+        dotClass: 'bg-bad',
+        text: `Battery overheating at ${tempMax.toFixed(1)}°C. Send to a charger for active cooling.`,
+      };
+    }
+    if (hasAlert) {
+      return {
+        dotClass: 'bg-bad',
+        text: `Low battery: ${effectiveRange.toFixed(0)} km of range for ${remainingRoute.toFixed(0)} km remaining (${shortfallKm.toFixed(0)} km short).`,
+      };
+    }
+    if (isCharging) {
+      return {
+        dotClass: 'bg-ok',
+        text: 'Charging at hub. Resumes the route automatically at 80%.',
+      };
+    }
+    if (isReroutingState) {
+      return {
+        dotClass: 'bg-warn',
+        text: 'Driving to the selected charging hub.',
+      };
+    }
+    return {
+      dotClass: 'bg-ok',
+      text: `On track: ${effectiveRange.toFixed(0)} km of range covers the remaining ${remainingRoute.toFixed(0)} km.`,
+    };
+  })();
+
   return (
-    <aside className="w-full sm:w-[350px] bg-white border-l border-[#E2E8F0] flex flex-col h-full shrink-0 select-none overflow-hidden z-20">
+    <aside className="w-full sm:w-[340px] bg-surface border-l border-line flex flex-col h-full shrink-0 select-none overflow-hidden z-20">
       {/* Header */}
-      <div className="h-[48px] px-4 border-b border-[#E2E8F0] flex items-center justify-between shrink-0 bg-[#F8FAFC]">
+      <div className="h-12 px-4 border-b border-line flex items-center justify-between shrink-0">
         <div className="min-w-0">
-          <div className="flex items-center space-x-2">
-            <span className="font-mono font-bold text-[14px] text-[#0F172A]">{assetId}</span>
-            <span className="text-[11px] font-medium text-[#64748B]">EV Delivery Van</span>
-          </div>
-          <div className="text-[11px] text-[#475569] truncate">
-            {detail?.corridor_name || 'Bengaluru Corridor'}
+          <div className="font-mono font-semibold text-[13px] text-ink">{assetId}</div>
+          <div className="text-[11px] text-ink-3 truncate">
+            {detail?.corridor_name || 'Bengaluru corridor'}
           </div>
         </div>
         <button
           onClick={onClose}
           title="Close inspector"
-          className="w-7 h-7 rounded-[6px] border border-[#E2E8F0] bg-white hover:bg-[#F1F5F9] flex items-center justify-center text-[#64748B] shrink-0"
+          className="w-7 h-7 rounded border border-line bg-surface hover:bg-surface-2 text-ink-3 hover:text-ink flex items-center justify-center shrink-0"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Body */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4 text-[12px]">
-        {/* Plain-English Status Card */}
-        {hasAlert ? (
-          <div className="p-3 rounded-[6px] border border-[#FCA5A5] bg-[#FEF2F2] text-[#991B1B] space-y-1">
-            <div className="flex items-center space-x-1.5 font-bold text-[12px]">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span>
-                {live?.fleet_state === 'CRITICAL_THERMAL'
-                  ? 'Battery Overheating'
-                  : 'Low Battery for This Trip'}
-              </span>
-            </div>
-            <p className="text-[11px] leading-relaxed text-[#7F1D1D]">
-              {live?.fleet_state === 'CRITICAL_THERMAL'
-                ? `Battery reached ${tempMax.toFixed(1)}°C. Send van to the recommended charger below for active cooling.`
-                : `Van has ${effectiveRange.toFixed(0)} km of range left, but ${remainingRoute.toFixed(0)} km remain (${shortfallKm.toFixed(0)} km short).`}
-            </p>
-          </div>
-        ) : isCharging ? (
-          <div className="p-3 rounded-[6px] border border-[#86EFAC] bg-[#F0FDF4] text-[#166534] space-y-1">
-            <div className="flex items-center space-x-1.5 font-bold text-[12px]">
-              <BatteryCharging className="w-4 h-4 shrink-0" />
-              <span>Fast Charging at Hub</span>
-            </div>
-            <p className="text-[11px] leading-relaxed">
-              Charging up to 80% battery. Van will automatically resume its delivery route once charged.
-            </p>
-          </div>
-        ) : isReroutingState ? (
-          <div className="p-3 rounded-[6px] border border-[#FCD34D] bg-[#FFFBEB] text-[#92400E] space-y-1">
-            <div className="flex items-center space-x-1.5 font-bold text-[12px]">
-              <Navigation className="w-4 h-4 shrink-0" />
-              <span>Driving to Charging Hub</span>
-            </div>
-            <p className="text-[11px] leading-relaxed">
-              Following the orange route to the selected fast-charging station.
-            </p>
-          </div>
-        ) : (
-          <div className="p-3 rounded-[6px] border border-[#E2E8F0] bg-[#F8FAFC] text-[#0F172A] space-y-1">
-            <div className="font-semibold text-[12px] text-[#16A34A]">On Track — Battery Healthy</div>
-            <p className="text-[11px] text-[#475569]">
-              Enough charge ({effectiveRange.toFixed(0)} km) to complete the remaining {remainingRoute.toFixed(0)} km trip.
-            </p>
-          </div>
-        )}
+      <div className="flex-1 overflow-y-auto">
+        {/* Status line */}
+        <div className="px-4 py-3 border-b border-line flex items-start space-x-2">
+          <span className={`w-2 h-2 rounded-full mt-1 shrink-0 ${status.dotClass}`} />
+          <p className="text-[12px] leading-relaxed text-ink-2">{status.text}</p>
+        </div>
 
-        {/* Easy Visual: Battery vs Trip Distance */}
-        <div className="p-3 rounded-[6px] border border-[#E2E8F0] bg-[#FFFFFF] space-y-2.5">
-          <div className="grid grid-cols-3 gap-2 text-center">
+        {/* Range summary */}
+        <div className="px-4 py-4 border-b border-line">
+          <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-3 mb-3">
+            Range vs. trip
+          </div>
+          <div className="grid grid-cols-3">
             <div>
-              <div className="text-[10px] text-[#64748B]">Battery</div>
-              <div className="font-mono font-bold text-[15px] tabular-nums text-[#0F172A]">
+              <div className="text-[10px] text-ink-3">Battery</div>
+              <div className="font-mono font-semibold text-[18px] tabular-nums text-ink leading-tight">
                 {soc.toFixed(0)}%
               </div>
             </div>
             <div>
-              <div className="text-[10px] text-[#64748B]">Est. Range</div>
-              <div className="font-mono font-bold text-[15px] tabular-nums text-[#2563EB]">
+              <div className="text-[10px] text-ink-3">Est. range</div>
+              <div className="font-mono font-semibold text-[18px] tabular-nums text-accent leading-tight">
                 {effectiveRange.toFixed(0)} km
               </div>
             </div>
             <div>
-              <div className="text-[10px] text-[#64748B]">Trip Left</div>
-              <div className="font-mono font-bold text-[15px] tabular-nums text-[#0F172A]">
+              <div className="text-[10px] text-ink-3">Trip left</div>
+              <div className="font-mono font-semibold text-[18px] tabular-nums text-ink leading-tight">
                 {remainingRoute.toFixed(0)} km
               </div>
             </div>
           </div>
 
-          <div className="space-y-1">
-            <div className="flex justify-between text-[10px] text-[#64748B]">
-              <span>Trip Coverage</span>
-              <span className="font-mono font-semibold text-[#0F172A]">{rangeCoveragePct}%</span>
-            </div>
-            <div className="h-2 w-full bg-[#E2E8F0] rounded-full overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-all duration-300 ${
-                  rangeCoveragePct < 85 ? 'bg-[#DC2626]' : rangeCoveragePct < 100 ? 'bg-[#D97706]' : 'bg-[#16A34A]'
-                }`}
-                style={{ width: `${rangeCoveragePct}%` }}
-              />
-            </div>
+          <div className="flex items-center justify-between mt-3 mb-1.5 text-[10px] text-ink-3">
+            <span>Trip coverage</span>
+            <span className="font-mono font-semibold tabular-nums text-ink">{rangeCoveragePct}%</span>
+          </div>
+          <div className="h-1 w-full bg-surface-2 rounded-full overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${
+                rangeCoveragePct < 85 ? 'bg-bad' : rangeCoveragePct < 100 ? 'bg-warn' : 'bg-ok'
+              }`}
+              style={{ width: `${rangeCoveragePct}%` }}
+            />
           </div>
         </div>
 
-        {/* Recommended Charging Stops */}
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#0F172A]">
-              Recommended Charging Stops
+        {/* Charging hubs */}
+        <div className="px-4 py-4">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-3">
+              Charging hubs
             </span>
-            <span className="text-[10px] text-[#2563EB] font-medium">AI Planned</span>
+            <span className="text-[10px] text-ink-3">Ranked by total delay</span>
           </div>
 
-          <div className="space-y-2 max-h-[230px] overflow-y-auto pr-0.5">
+          <div className="space-y-1 max-h-[220px] overflow-y-auto">
             {hubs.map((hub, idx) => {
               const isSelected = activeHubId === hub.hub_id;
               return (
@@ -202,109 +181,83 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
                     setSelectedHubId(hub.hub_id);
                     onPreviewHub?.(hub.hub_id);
                   }}
-                  className={`p-2.5 rounded-[6px] border cursor-pointer transition-colors ${
+                  className={`px-2.5 py-2 rounded border cursor-pointer transition-colors ${
                     isSelected
-                      ? 'border-[#0F172A] bg-[#F8FAFC] ring-1 ring-[#0F172A]'
-                      : 'border-[#E2E8F0] bg-white hover:border-[#CBD5E1]'
+                      ? 'border-accent bg-accent-soft'
+                      : 'border-line bg-surface hover:border-line-strong'
                   }`}
                 >
-                  <div className="flex items-center justify-between text-[11px] font-bold text-[#0F172A]">
-                    <div className="flex items-center space-x-1.5 truncate max-w-[210px]">
-                      {idx === 0 && (
-                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-[#DCFCE7] text-[#166534] font-semibold">
-                          BEST
-                        </span>
-                      )}
-                      <span className="truncate">{hub.name}</span>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center space-x-2 min-w-0">
+                      <span className="font-mono text-[10px] text-ink-3 w-3">{idx + 1}</span>
+                      <span className="text-[12px] font-medium text-ink truncate">{hub.name}</span>
                     </div>
-                    <span className="font-mono text-[#475569]">{hub.distance_km?.toFixed(1)} km</span>
+                    <span className="font-mono text-[11px] tabular-nums text-ink-2 shrink-0 ml-2">
+                      {hub.distance_km?.toFixed(1)} km
+                    </span>
                   </div>
-
-                  <div className="flex items-center justify-between text-[11px] text-[#475569] mt-1.5">
-                    <span>
-                      Arrives: <strong className="font-mono text-[#0F172A]">{hub.arr_soc_pct?.toFixed(0) ?? '—'}%</strong>
-                    </span>
-                    <span>
-                      Charge: <strong className="font-mono text-[#0F172A]">{hub.est_charge_min ?? '—'} min</strong>
-                    </span>
-                    <span className="text-[#16A34A] font-medium">{hub.available_ports} free</span>
+                  <div className="flex items-center justify-between mt-1 pl-5 font-mono text-[10px] tabular-nums text-ink-3">
+                    <span>Arrive {hub.arr_soc_pct?.toFixed(0) ?? '—'}%</span>
+                    <span>Charge {hub.est_charge_min ?? '—'} min</span>
+                    <span>{hub.available_ports} ports free</span>
                   </div>
                 </div>
               );
             })}
           </div>
 
-          {/* Clear Action Button */}
+          {/* Primary action */}
           <button
             onClick={handleRerouteClick}
             disabled={isRerouting || isCharging || !activeHubId}
-            className={`w-full h-10 rounded-[6px] text-[12px] font-bold flex items-center justify-center space-x-2 transition-colors ${
+            className={`w-full h-10 mt-3 rounded text-[12px] font-semibold flex items-center justify-center space-x-2 transition-colors disabled:opacity-50 ${
               isCharging
-                ? 'bg-[#E2E8F0] text-[#94A3B8] cursor-not-allowed'
+                ? 'bg-surface-2 text-ink-3 cursor-not-allowed'
                 : hasAlert || isReroutingState
-                ? 'bg-[#D97706] hover:bg-[#B45309] text-white'
-                : 'bg-[#0F172A] hover:bg-[#1E293B] text-white'
-            } disabled:opacity-50`}
+                ? 'bg-warn text-white hover:opacity-90'
+                : 'bg-ink text-canvas hover:opacity-90'
+            }`}
           >
             {isRerouting ? (
-              <span>Sending Route to Van...</span>
+              <span>Sending…</span>
             ) : rerouteSuccess ? (
               <>
                 <CheckCircle className="w-4 h-4" />
-                <span>Van Rerouted to Charger</span>
+                <span>Route sent to van</span>
               </>
             ) : (
-              <>
-                <Zap className="w-4 h-4" />
-                <span>Send Van to Selected Charger</span>
-              </>
+              <span>Send to selected charger</span>
             )}
           </button>
         </div>
 
-        {/* Collapsible Technical & AI Math Details */}
-        <div className="border-t border-[#E2E8F0] pt-2">
+        {/* Technical details */}
+        <div className="px-4 pb-4">
           <button
             onClick={() => setShowTechDetails(!showTechDetails)}
-            className="w-full flex items-center justify-between py-1.5 text-[11px] font-semibold text-[#64748B] hover:text-[#0F172A]"
+            className="w-full flex items-center justify-between py-2 border-t border-line text-[11px] font-semibold text-ink-2 hover:text-ink"
           >
-            <span>Technical BMS & AI Optimizer Math</span>
+            <span className="uppercase tracking-[0.08em]">Battery &amp; telemetry details</span>
             {showTechDetails ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
 
           {showTechDetails && (
-            <div className="mt-2 grid grid-cols-2 gap-2 text-[11px]">
-              <div className="p-2 rounded-[6px] bg-[#F8FAFC] border border-[#E2E8F0]">
-                <div className="text-[10px] text-[#64748B]">Battery Temp</div>
-                <div className="font-mono font-semibold text-[#0F172A]">
-                  {tempAvg.toFixed(1)}° / {tempMax.toFixed(1)}°C
+            <dl className="divide-y divide-line border-t border-line">
+              {[
+                ['Pack temp (avg / max)', `${tempAvg.toFixed(1)}° / ${tempMax.toFixed(1)}°C`],
+                ['Coolant delta', `+${coolantDelta.toFixed(1)}°C`],
+                ['Pack health (SoH)', `${soh.toFixed(1)}%`],
+                ['Efficiency', `${whPerKm.toFixed(0)} Wh/km`],
+                ['Voltage / current', `${voltage.toFixed(0)} V / ${currentAmp.toFixed(1)} A`],
+                ['Usable energy', `${usableKwh.toFixed(1)} kWh`],
+                ['Power draw', `${powerKw.toFixed(1)} kW`],
+              ].map(([label, value]) => (
+                <div key={label} className="flex items-center justify-between py-2">
+                  <dt className="text-[11px] text-ink-3">{label}</dt>
+                  <dd className="font-mono text-[11px] tabular-nums text-ink font-medium">{value}</dd>
                 </div>
-              </div>
-              <div className="p-2 rounded-[6px] bg-[#F8FAFC] border border-[#E2E8F0]">
-                <div className="text-[10px] text-[#64748B]">Coolant Delta</div>
-                <div className="font-mono font-semibold text-[#0F172A]">+{coolantDelta.toFixed(1)}°C</div>
-              </div>
-              <div className="p-2 rounded-[6px] bg-[#F8FAFC] border border-[#E2E8F0]">
-                <div className="text-[10px] text-[#64748B]">Pack Health (SoH)</div>
-                <div className="font-mono font-semibold text-[#0F172A]">{soh.toFixed(1)}%</div>
-              </div>
-              <div className="p-2 rounded-[6px] bg-[#F8FAFC] border border-[#E2E8F0]">
-                <div className="text-[10px] text-[#64748B]">Efficiency</div>
-                <div className="font-mono font-semibold text-[#0F172A]">{whPerKm.toFixed(0)} Wh/km</div>
-              </div>
-              <div className="p-2 rounded-[6px] bg-[#F8FAFC] border border-[#E2E8F0]">
-                <div className="text-[10px] text-[#64748B]">Voltage / Current</div>
-                <div className="font-mono font-semibold text-[#0F172A]">
-                  {voltage.toFixed(0)}V / {currentAmp.toFixed(1)}A
-                </div>
-              </div>
-              <div className="p-2 rounded-[6px] bg-[#F8FAFC] border border-[#E2E8F0]">
-                <div className="text-[10px] text-[#64748B]">Usable Energy</div>
-                <div className="font-mono font-semibold text-[#0F172A]">
-                  {usableKwh.toFixed(1)} kWh ({powerKw.toFixed(1)} kW)
-                </div>
-              </div>
-            </div>
+              ))}
+            </dl>
           )}
         </div>
       </div>

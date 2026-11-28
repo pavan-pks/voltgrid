@@ -12,6 +12,7 @@ import {
   VehicleDetailResponse,
   RoutePolylines,
 } from './types/telemetry';
+import { useTheme } from './lib/theme';
 
 const getViewFromHash = (): AppView => {
   const h = window.location.hash.replace('#', '').toLowerCase();
@@ -31,6 +32,7 @@ export const App: React.FC = () => {
   const [activeView, setActiveView] = useState<AppView>(getViewFromHash);
   const [isResetting, setIsResetting] = useState<boolean>(false);
   const [isRerouting, setIsRerouting] = useState<boolean>(false);
+  const { theme, toggleTheme } = useTheme();
 
   const handleChangeView = useCallback((view: AppView) => {
     setActiveView(view);
@@ -251,7 +253,7 @@ export const App: React.FC = () => {
   const currentPolylines: RoutePolylines | null = selectedDetail?.polylines || null;
 
   return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden bg-[#F8FAFC]">
+    <div className="flex flex-col h-screen w-screen overflow-hidden bg-canvas">
       {/* Top Bar */}
       <TopBar
         fleet={fleet}
@@ -264,6 +266,8 @@ export const App: React.FC = () => {
         onToggleRoster={() => setShowRoster((prev) => !prev)}
         activeView={activeView}
         onChangeView={handleChangeView}
+        theme={theme}
+        onToggleTheme={toggleTheme}
       />
 
       {/* Main Operational Stage or In-App Documentation */}
@@ -296,6 +300,7 @@ export const App: React.FC = () => {
             selectedAssetId={selectedAssetId}
             polylines={currentPolylines}
             onSelectVehicle={handleSelectVehicle}
+            theme={theme}
           />
 
           {/* Right Vehicle Inspector (Responsive overlay drawer on small screens) */}

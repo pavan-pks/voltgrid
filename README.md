@@ -38,6 +38,17 @@ To serve the built frontend from the backend instead of the Vite dev server:
 cd frontend && npm run build   # creates frontend/dist, which backend serves at /
 ```
 
+### Offline demo mode (no Kafka needed)
+
+For UI development or a quick walkthrough without broker credentials, the demo
+server runs the full console with simulated 1 Hz telemetry driven by the real
+simulator state machines and enrichment pipeline:
+
+```bash
+cd frontend && npm run build   # once
+python scripts/demo_server.py  # console at http://localhost:8000
+```
+
 The Condense stream-processing logic lives in `condense_pipeline/` and runs in
 Condense Cloud against the same topics. Smoke-run the transforms locally with:
 

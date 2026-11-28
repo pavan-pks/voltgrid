@@ -7,25 +7,24 @@ export default {
   theme: {
     extend: {
       colors: {
-        canvas: '#F8FAFC',
-        surface: '#FFFFFF',
-        subtle: '#F1F5F9',
-        hairline: '#E2E8F0',
-        ink: {
-          primary: '#0F172A',
-          secondary: '#475569',
-          muted: '#64748B',
-        },
+        canvas: 'var(--canvas)',
+        surface: 'var(--surface)',
+        'surface-2': 'var(--surface-2)',
+        line: 'var(--line)',
+        'line-strong': 'var(--line-strong)',
+        ink: 'var(--ink)',
+        'ink-2': 'var(--ink-2)',
+        'ink-3': 'var(--ink-3)',
+        accent: 'var(--accent)',
+        'accent-soft': 'var(--accent-soft)',
+        ok: 'var(--ok)',
+        warn: 'var(--warn)',
+        bad: 'var(--bad)',
         segment: {
           reachable: '#2563EB',
           shortfall: '#94A3B8',
           detour: '#D97706',
           continuation: '#16A34A',
-        },
-        status: {
-          healthy: '#16A34A',
-          watch: '#D97706',
-          critical: '#DC2626',
         },
       },
       fontFamily: {
@@ -33,9 +32,9 @@ export default {
         mono: ['"JetBrains Mono"', 'ui-monospace', 'monospace'],
       },
       borderRadius: {
-        DEFAULT: '6px',
-        md: '6px',
-        lg: '6px',
+        DEFAULT: '4px',
+        md: '4px',
+        lg: '4px',
       },
     },
   },

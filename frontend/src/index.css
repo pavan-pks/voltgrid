@@ -1,6 +1,48 @@
+/**
+ * Design tokens for the VoltGrid console (Swiss/minimal, light + dark).
+ *
+ * Colors are exposed to Tailwind as semantic names (bg-surface, text-ink, ...)
+ * so components never hardcode hex values. Route polyline colors are defined
+ * by the backend payload and stay fixed in both themes.
+ */
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+:root {
+  --canvas: #f6f6f4;
+  --surface: #ffffff;
+  --surface-2: #efefec;
+  --line: #e2e2de;
+  --line-strong: #c8c8c2;
+  --ink: #141416;
+  --ink-2: #55555d;
+  --ink-3: #8b8b93;
+  --accent: #2563eb;
+  --accent-soft: #eef3fe;
+  --ok: #16a34a;
+  --warn: #d97706;
+  --bad: #dc2626;
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --canvas: #101013;
+  --surface: #18181c;
+  --surface-2: #212126;
+  --line: #2c2c33;
+  --line-strong: #3f3f48;
+  --ink: #f0f0f2;
+  --ink-2: #a8a8b1;
+  --ink-3: #75757f;
+  --accent: #7aa5ff;
+  --accent-soft: #1b2233;
+  --ok: #4ade80;
+  --warn: #fbbf24;
+  --bad: #f87171;
+  color-scheme: dark;
+}
 
 @layer base {
   * {
@@ -10,9 +52,14 @@
   }
 
   body {
-    background-color: #F8FAFC;
-    color: #0F172A;
+    background-color: var(--canvas);
+    color: var(--ink);
     font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  }
+
+  ::selection {
+    background-color: var(--accent);
+    color: var(--surface);
   }
 }
 
@@ -23,11 +70,12 @@
 
 /* Restrained pulse for critical status */
 @keyframes critical-ring-pulse {
-  0%, 100% {
-    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.4);
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--bad) 35%, transparent);
   }
   50% {
-    box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.2);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 15%, transparent);
   }
 }
 
