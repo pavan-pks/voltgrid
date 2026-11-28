@@ -25,6 +25,7 @@ if __package__ in (None, ""):
 
 from backend import kafka_consumer as kc
 from backend.autopilot import Autopilot, AutopilotDecision
+from backend.live_routes import set_route as set_live_route
 from backend.ws_manager import ws_manager
 from condense_pipeline.alert_rules import AlertEvaluator
 from condense_pipeline.transform_enrichment import EnrichmentPipeline
@@ -100,7 +101,11 @@ def _feed_loop() -> None:
         for raw in raw_events:
             asset_id = raw["asset_id"]
             with _sim_lock:
-                is_rerouting = _sim_states[asset_id].mode == "REROUTING"
+                sim_state = _sim_states[asset_id]
+                is_rerouting = sim_state.mode == "REROUTING"
+                # Publish the exact route the vehicle is following so the map
+                # draws the real path (mission, detour, or post-charge leg).
+                set_live_route(asset_id, sim_state.current_waypoints, sim_state.current_dest)
             pipeline.set_rerouting(asset_id, is_rerouting)
             enriched = pipeline.process(raw)
             if enriched is None:

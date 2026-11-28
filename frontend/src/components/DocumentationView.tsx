@@ -158,8 +158,10 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                 logistics corridors. It monitors five Tata Nexon EV delivery vans (
                 <span className="font-mono text-ink">EV_041</span>–
                 <span className="font-mono text-ink">EV_045</span>), computes live battery and thermal
-                physics through Condense and Apache Kafka, and lets dispatchers reroute at-risk
-                vehicles to scored fast-charging hubs with one click.
+                physics through Condense and Apache Kafka, and routes at-risk vehicles to scored
+                fast-charging hubs — either automatically via Autopilot or with one operator click.
+                Each van works a chain of deliveries: after a drop it starts its next route from the
+                delivery spot itself.
               </Lede>
             </div>
 
@@ -178,7 +180,7 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                 {
                   stat: '4 hubs',
                   label: 'Street-level dispatch',
-                  text: 'Charging hubs are ranked by street detour distance, free bays, and charger power — vans resume on real streets.',
+                  text: 'Hubs are ranked by street detour, charge time, and queue — Autopilot picks the winner, or the operator approves. Vans charge to 80% and resume on real streets.',
                 },
               ].map((fact) => (
                 <div key={fact.label} className="py-5 sm:pr-6 border-b sm:border-b-0 border-line">
@@ -271,8 +273,10 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                   title: 'Score',
                   body: (
                     <>
-                      The backend ranks Bengaluru fast-charging hubs by detour distance, free charger
-                      bays, and station power, letting the operator preview any hub's route live.
+                      Every hub is scored by the decision model{' '}
+                      <span className="font-mono">J = travel + charge + queue</span> (minutes of net
+                      mission delay, with a +1000 penalty if unreachable on current range). The
+                      lowest score wins; the operator can preview any hub's route live.
                     </>
                   ),
                 },
@@ -281,9 +285,10 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                   title: 'Dispatch',
                   body: (
                     <>
-                      Approving a reroute sends a command to{' '}
-                      <span className="font-mono">loner_ev_commands</span>. The van drives to the hub,
-                      charges to 80% SoC, and continues to its delivery dock.
+                      Autopilot issues the reroute automatically when charge or temperature demands
+                      it — or the operator approves it. The command goes to{' '}
+                      <span className="font-mono">loner_ev_commands</span>, the van drives to the
+                      hub, charges to 80%, then resumes to its delivery dock.
                     </>
                   ),
                 },
@@ -299,6 +304,68 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                 </li>
               ))}
             </ol>
+
+            {/* Decision model: states, hub score, autopilot rules, journey */}
+            <div className="border-t border-line pt-8 space-y-6">
+              <div>
+                <SectionLabel>The decision model</SectionLabel>
+                <h2 className="text-[17px] font-semibold text-ink">
+                  How VoltGrid decides where and when a van charges
+                </h2>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-6">
+                <div className="space-y-1.5">
+                  <div className="font-semibold text-[14px] text-ink">Fleet-state classification</div>
+                  <p className="text-[12px] text-ink-2 leading-relaxed">
+                    Every enriched tick is classified deterministically:{' '}
+                    <span className="font-mono text-ink">ON_ROUTE</span> (healthy),{' '}
+                    <span className="font-mono text-ink">WATCH</span> (temp ≥ 42°C, coolant delta ≥
+                    5.5°C, SoC ≤ 22%, or range below the remaining trip),{' '}
+                    <span className="font-mono text-ink">CRITICAL_RANGE</span> /{' '}
+                    <span className="font-mono text-ink">CRITICAL_THERMAL</span> when a limit is
+                    crossed hard, plus <span className="font-mono text-ink">CHARGING</span> and{' '}
+                    <span className="font-mono text-ink">REROUTING</span> while a plan executes.
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="font-semibold text-[14px] text-ink">Hub score (MCDA)</div>
+                  <p className="text-[12px] text-ink-2 leading-relaxed">
+                    For each hub the model computes arrival SoC from physics-based consumption, then{' '}
+                    <span className="font-mono text-ink">
+                      J = detour_min + charge_min + queue_min
+                    </span>
+                    : street detour overhead at 36 km/h urban average, replenishment time to 80% at
+                    the station's kW rating, and a queue heuristic from free-port scarcity. Hubs that
+                    cannot be reached on the remaining range get +1000, so they sink to the bottom.
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="font-semibold text-[14px] text-ink">Autopilot rules</div>
+                  <p className="text-[12px] text-ink-2 leading-relaxed">
+                    With Autopilot on, every tick is evaluated per van: thermal stress routes to the{' '}
+                    <strong className="text-ink">nearest</strong> hub for active cooling; a range
+                    deficit or low SoC routes to the <strong className="text-ink">best-scored</strong>{' '}
+                    hub. Vans already rerouting or charging are left alone, and a 60-second per-van
+                    cooldown prevents churn. The operator can toggle Autopilot at any time and still
+                    override manually.
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="font-semibold text-[14px] text-ink">Journey &amp; chained missions</div>
+                  <p className="text-[12px] text-ink-2 leading-relaxed">
+                    Each trip is a journey of stages shown in the inspector: drive to the charge
+                    stop (or straight to the dock when range covers the trip), charge to 80% with
+                    any queue delay, then the green continuation leg to the delivery dock. After a
+                    drop the van starts its next mission <strong className="text-ink">from the
+                    delivery spot itself</strong> — it never teleports back to the route origin.
+                  </p>
+                </div>
+              </div>
+            </div>
 
             {/* Route state explorer */}
             <div className="border-t border-line pt-8 space-y-6">
@@ -412,12 +479,14 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                       Five vehicles (<span className="font-mono">EV_041</span>–
                       <span className="font-mono">EV_045</span>) drive OSRM street routes across
                       Silk Board–Whitefield, Old Madras Road, Bellary Road, Hosur Road, and
-                      Koramangala–Bellandur. Each van emits 1 Hz{' '}
+                      Koramangala–Bellandur, at 12× demo pacing. Each van emits 1 Hz{' '}
                       <span className="font-mono">ev_battery_telemetry</span> (
-                      <span className="font-mono">v1.0</span>) messages.
+                      <span className="font-mono">v1.0</span>) messages. When a delivery is
+                      completed the next mission starts from the delivery spot, heading to a new
+                      drop across the city.
                     </>
                   ),
-                  note: 'For the operator: every van moves along real Bengaluru streets with realistic battery drain and corridor destinations marked by delivery docks.',
+                  note: 'For the operator: every van moves along real Bengaluru streets with realistic battery drain, and its live route — not a fixed corridor — is what the map draws.',
                 },
                 {
                   title: '2. Condense & Apache Kafka stream processing',
@@ -447,24 +516,30 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                       <span className="font-mono">/api/hubs</span>,{' '}
                       <span className="font-mono">/api/alerts</span>,{' '}
                       <span className="font-mono">/api/reroute</span>,{' '}
-                      <span className="font-mono">/api/alerts/clear</span>, and{' '}
-                      <span className="font-mono">/api/reset</span>, while pushing 1 Hz snapshots and
-                      alerts over <span className="font-mono">/ws/fleet</span>.
+                      <span className="font-mono">/api/alerts/clear</span>,{' '}
+                      <span className="font-mono">/api/reset</span>, and{' '}
+                      <span className="font-mono">/api/autopilot</span> (GET status / POST toggle),
+                      while pushing 1 Hz snapshots, alerts, and autopilot decisions over{' '}
+                      <span className="font-mono">/ws/fleet</span>.
                     </>
                   ),
                   note: 'For the operator: clicking any charging hub in the inspector immediately previews its street detour and continuation path on the map.',
                 },
                 {
-                  title: '4. 2.5D Bengaluru map & 3D vehicle overlay',
+                  title: '4. Bengaluru map: 2D / 3D / Drone views & 3D overlay',
                   body: (
                     <>
                       MapLibre GL JS renders Carto streets and 3D building extrusions, while an
-                      isolated Three.js overlay canvas renders the EV vans at 60 FPS using
-                      time-based interpolation. Selecting a vehicle unlocks its route polylines and
-                      an optional drone follow camera.
+                      isolated Three.js overlay canvas renders procedural 3D EV vans, charging
+                      stations, and delivery docks at 60 FPS. Three camera modes — flat{' '}
+                      <span className="font-mono">2D</span>, tilted{' '}
+                      <span className="font-mono">3D</span>, and a{' '}
+                      <span className="font-mono">Drone</span> chase camera behind the selected van.
+                      Click a van to select it: the map focuses in, shows its journey (with the
+                      charging branch when needed), and hides the other vans.
                     </>
                   ),
-                  note: 'For the operator: uncluttered map overview by default, with turn-by-turn route clarity when inspecting a single van.',
+                  note: 'For the operator: uncluttered overview by default, full journey clarity on one van at a time, and a growing amber detour line the moment a reroute is dispatched.',
                 },
                 {
                   title: '5. Real vs. simulated & attributions',
@@ -475,22 +550,24 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                       <div>
                         <div className="font-semibold text-ink mb-1">Real</div>
                         <p>
-                          Kafka &amp; Condense stream pipeline, FastAPI/WebSocket dispatch, OSRM
-                          street geometry, Bengaluru corridors and charging hub coordinates.
+                          Kafka &amp; Condense stream pipeline, FastAPI/WebSocket dispatch, Autopilot
+                          decision model, OSRM street geometry, Bengaluru corridors and charging hub
+                          coordinates.
                         </p>
                       </div>
                       <div>
                         <div className="font-semibold text-ink mb-1">Simulated</div>
                         <p>
-                          Tata Nexon EV battery discharge, 6× time-compressed driving, thermal surge
-                          on EV_042, low-SoC start on EV_044, and 80% hub fast-charging.
+                          Tata Nexon EV battery discharge at 12× demo pacing, thermal stress on
+                          EV_042, low-SoC start on EV_044, DC fast-charging to 80%, and chained
+                          delivery missions across the city.
                         </p>
                       </div>
                       <div>
                         <div className="font-semibold text-ink mb-1">Attributions</div>
                         <p>
-                          3D van model: Khronos Group CesiumMilkTruck (CC-BY-4.0). Map tiles: Carto /
-                          OpenStreetMap. Routing: OSRM.
+                          3D models: procedural Three.js geometry (no third-party assets). Map
+                          tiles: Carto / OpenStreetMap. Routing: OSRM.
                         </p>
                       </div>
                     </div>

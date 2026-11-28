@@ -134,7 +134,7 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
         </div>
 
         {/* Range summary */}
-        <div className="px-4 py-4 border-b border-line">
+        <div className="px-4 py-3 border-b border-line">
           <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-3 mb-3">
             Range vs. trip
           </div>
@@ -174,7 +174,7 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
         </div>
 
         {/* Journey */}
-        <div className="px-4 py-4 border-b border-line">
+        <div className="px-4 py-3 border-b border-line">
           <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-3 mb-3">
             Journey
           </div>
@@ -186,7 +186,7 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
             </div>
 
             {/* Leg: drive to the charge stop (or straight to the dock) */}
-            <div className="flex items-center gap-2.5 h-7">
+            <div className="flex items-center gap-2.5 h-6">
               <span className="w-2.5 flex justify-center self-stretch shrink-0">
                 <span className="w-px h-full bg-line" />
               </span>
@@ -210,7 +210,7 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
                 </div>
 
                 {/* Leg: charge stop to delivery dock */}
-                <div className="flex items-center gap-2.5 h-7">
+                <div className="flex items-center gap-2.5 h-6">
                   <span className="w-2.5 flex justify-center self-stretch shrink-0">
                     <span className="w-px h-full bg-line" />
                   </span>
@@ -233,7 +233,7 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
         </div>
 
         {/* Charging hubs */}
-        <div className="px-4 py-4">
+        <div className="px-4 py-3">
           <div className="flex items-center justify-between mb-2">
             <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-3">
               Charging hubs
@@ -241,7 +241,7 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
             <span className="text-[10px] text-ink-3">Ranked by total delay</span>
           </div>
 
-          <div className="space-y-1 max-h-[220px] overflow-y-auto">
+          <div className="space-y-1">
             {hubs.map((hub, idx) => {
               const isSelected = activeHubId === hub.hub_id;
               return (
@@ -251,7 +251,7 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
                     setSelectedHubId(hub.hub_id);
                     onPreviewHub?.(hub.hub_id);
                   }}
-                  className={`px-2.5 py-2 rounded border cursor-pointer transition-colors ${
+                  className={`px-2.5 py-1.5 rounded border cursor-pointer transition-colors ${
                     isSelected
                       ? 'border-accent bg-accent-soft'
                       : 'border-line bg-surface hover:border-line-strong'
@@ -266,7 +266,7 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
                       {hub.distance_km?.toFixed(1)} km
                     </span>
                   </div>
-                  <div className="flex items-center justify-between mt-1 pl-5 font-mono text-[10px] tabular-nums text-ink-3">
+                  <div className="flex items-center justify-between mt-0.5 pl-5 font-mono text-[10px] tabular-nums text-ink-3">
                     <span>Arrive {hub.arr_soc_pct?.toFixed(0) ?? '—'}%</span>
                     <span>Charge {hub.est_charge_min ?? '—'} min</span>
                     <span>{hub.available_ports} ports free</span>

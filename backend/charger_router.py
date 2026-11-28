@@ -211,10 +211,11 @@ def build_split_polylines(
 
     dest_lat, dest_lon = remaining_corridor_waypoints[-1]
 
-    # 1. Slice the exact pre-computed OSRM corridor from the nearest point ahead of the vehicle
-    #    so the rendered route and vehicle position match road-for-road, falling back to OSRM if off-corridor.
+    # 1. Slice the exact pre-computed route from the nearest point ahead of the
+    #    vehicle so the rendered route and vehicle position match road-for-road,
+    #    falling back to OSRM if off-route.
     main_street_path: List[Waypoint] = []
-    if len(remaining_corridor_waypoints) >= 10:
+    if len(remaining_corridor_waypoints) >= 2:
         nearest_idx = min(
             range(len(remaining_corridor_waypoints)),
             key=lambda i: haversine_km(
