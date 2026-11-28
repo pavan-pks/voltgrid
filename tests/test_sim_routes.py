@@ -1,0 +1,132 @@
+"""Unit tests for simulator route math and the vehicle state machine."""
+
+import threading
+
+import pytest
+
+from condense_pipeline.transform_enrichment import normalize_ev_payload
+from simulator.ev_telemetry_sim import VehicleSimState, _stable_asset_phase
+from simulator.routes_blr import (
+    VEHICLE_PROFILES,
+    compute_bearing_deg,
+    compute_segment_lengths_km,
+    generate_detour_waypoints,
+    haversine_km,
+    interpolate_along_route,
+)
+
+WAYPOINTS = [(12.9000, 77.6000), (12.9100, 77.6000), (12.9100, 77.6200)]
+
+
+class TestRouteMath:
+    def test_haversine_known_distance(self):
+        # ~1 degree of latitude is about 111.2 km on a spherical earth
+        dist = haversine_km(12.0, 77.0, 13.0, 77.0)
+        assert dist == pytest.approx(111.2, abs=1.0)
+
+    def test_haversine_zero_for_same_point(self):
+        assert haversine_km(12.95, 77.61, 12.95, 77.61) == 0.0
+
+    def test_bearing_cardinal_directions(self):
+        assert compute_bearing_deg(12.9, 77.6, 13.0, 77.6) == pytest.approx(0.0, abs=0.5)  # north
+        assert compute_bearing_deg(12.9, 77.6, 12.9, 77.7) == pytest.approx(90.0, abs=0.5)  # east
+        assert compute_bearing_deg(13.0, 77.6, 12.9, 77.6) == pytest.approx(180.0, abs=0.5)  # south
+
+    def test_segment_lengths(self):
+        segs = compute_segment_lengths_km(WAYPOINTS)
+        assert len(segs) == 2
+        assert segs[0] == pytest.approx(haversine_km(*WAYPOINTS[0], *WAYPOINTS[1]), abs=0.001)
+        assert all(s > 0 for s in segs)
+
+    def test_segment_lengths_empty_for_single_point(self):
+        assert compute_segment_lengths_km([(12.9, 77.6)]) == []
+
+    def test_interpolate_midpoint(self):
+        segs = compute_segment_lengths_km(WAYPOINTS)
+        lat, lon, heading, remaining = interpolate_along_route(WAYPOINTS, segs, 0, segs[0] / 2)
+        assert lat == pytest.approx(12.9050, abs=0.001)
+        assert lon == pytest.approx(77.6000, abs=0.001)
+        assert heading == pytest.approx(0.0, abs=1.0)  # heading north
+        assert remaining > 0
+
+    def test_interpolate_at_route_end(self):
+        segs = compute_segment_lengths_km(WAYPOINTS)
+        _, _, _, remaining = interpolate_along_route(WAYPOINTS, segs, 1, segs[1])
+        assert remaining == pytest.approx(0.0, abs=0.01)
+
+    def test_generate_detour_waypoints_shape_and_bounds(self):
+        pts = generate_detour_waypoints((12.93, 77.58), (12.845, 77.66), num_intermediate=6)
+        assert len(pts) == 8
+        assert pts[0] == (12.93, 77.58)
+        assert pts[-1] == (12.845, 77.66)
+        for lat, lon in pts:
+            assert 12.80 <= lat <= 13.20
+            assert 77.45 <= lon <= 77.80
+
+
+class TestVehicleSimState:
+    def test_step_emits_valid_contract_payload(self):
+        state = VehicleSimState(profile=VEHICLE_PROFILES["EV_041"])
+        event = state.step(1.0)
+        assert event["schema_version"] == "1.0"
+        assert event["event_type"] == "ev_battery_telemetry"
+        assert event["asset_id"] == "EV_041"
+        # The simulator's output must satisfy the Condense ingestion contract
+        assert normalize_ev_payload(event) is not None
+
+    def test_reset_to_profile_restores_initial_values(self):
+        profile = VEHICLE_PROFILES["EV_044"]
+        state = VehicleSimState(profile=profile)
+        for _ in range(5):
+            state.step(1.0)
+        state.reset_to_profile()
+        assert state.soc_pct == profile.initial_soc_pct
+        assert state.mode == "DRIVING"
+        assert state.segment_idx == 0
+
+    def test_reroute_to_unknown_hub_fails_cleanly(self):
+        state = VehicleSimState(profile=VEHICLE_PROFILES["EV_044"])
+        assert state.reroute_to_hub("HUB_XYZ") is False
+        assert state.mode == "DRIVING"
+
+    def test_reroute_to_known_hub_switches_mode(self):
+        state = VehicleSimState(profile=VEHICLE_PROFILES["EV_044"])
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(
+                "backend.charger_router.get_osrm_street_route",
+                lambda *a: [(12.93, 77.58), (12.89, 77.62), (12.8452, 77.6602)],
+            )
+            assert state.reroute_to_hub("HUB_04") is True
+        assert state.mode == "REROUTING"
+        assert state.target_hub_id == "HUB_04"
+
+    def test_advance_route_does_not_hang_on_zero_length_segments(self):
+        state = VehicleSimState(profile=VEHICLE_PROFILES["EV_045"])
+        state.segment_lengths = [0.0, 0.0, 0.0]
+
+        done = threading.Event()
+
+        def _run():
+            state._advance_route(1.0)
+            done.set()
+
+        worker = threading.Thread(target=_run, daemon=True)
+        worker.start()
+        worker.join(timeout=5.0)
+        assert done.is_set(), "_advance_route hung on zero-length segments"
+
+    def test_advance_route_consumes_distance_across_segments(self):
+        state = VehicleSimState(profile=VEHICLE_PROFILES["EV_045"])
+        state.segment_idx = 0
+        state.segment_progress_km = 0.0
+        total = sum(state.segment_lengths)
+        state._advance_route(total * 0.5)
+        progressed = state.segment_idx > 0 or state.segment_progress_km > 0
+        assert progressed
+
+
+def test_stable_asset_phase_is_deterministic():
+    assert _stable_asset_phase("EV_041") == _stable_asset_phase("EV_041")
+    assert 0 <= _stable_asset_phase("EV_041") <= 6
+    # hash() randomization must not leak into the simulator
+    assert _stable_asset_phase("EV_042") == sum(ord(c) for c in "EV_042") % 7

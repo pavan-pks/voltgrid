@@ -6,13 +6,20 @@ import json
 import logging
 import math
 import urllib.request
-from dataclasses import dataclass
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+from voltgrid_common import CHARGING_HUBS, CHARGING_HUBS_BY_ID, ChargingHub
 
 logger = logging.getLogger("voltgrid.backend.router")
 
 Waypoint = Tuple[float, float]
+
+# Queue-delay heuristic constants: wait grows linearly as busy ports rise toward
+# QUEUE_WAIT_REF_PORTS, at QUEUE_WAIT_PER_BUSY_PORT_MIN minutes per busy port.
+QUEUE_WAIT_REF_PORTS: float = 4.0
+QUEUE_WAIT_PER_BUSY_PORT_MIN: float = 3.5
 
 _REAL_ROUTES_PATH = Path(__file__).resolve().parent.parent / "simulator" / "real_blr_routes.json"
 _CACHED_ROUTES: Dict[str, Any] = {}
@@ -23,62 +30,25 @@ if _REAL_ROUTES_PATH.exists():
     except Exception as exc:
         logger.warning("Could not load real_blr_routes.json: %s", exc)
 
-_STREET_ROUTE_CACHE: Dict[Tuple[float, float, float, float], List[Waypoint]] = {}
+# Bounded LRU cache for OSRM street routes (keyed by rounded endpoints).
+_STREET_ROUTE_CACHE_MAX: int = 512
+_STREET_ROUTE_CACHE: "OrderedDict[Tuple[float, float, float, float], List[Waypoint]]" = OrderedDict()
 
 
-@dataclass(frozen=True)
-class ChargingHub:
-    """Represents a DC fast-charging hub in Bengaluru."""
-
-    hub_id: str
-    name: str
-    latitude: float
-    longitude: float
-    max_power_kw: float
-    available_ports: int
-    pricing_inr_kwh: float = 18.5
+def _cache_get(key: Tuple[float, float, float, float]) -> Optional[List[Waypoint]]:
+    """LRU get: return cached route and mark it as most recently used."""
+    if key not in _STREET_ROUTE_CACHE:
+        return None
+    _STREET_ROUTE_CACHE.move_to_end(key)
+    return _STREET_ROUTE_CACHE[key]
 
 
-CHARGING_HUBS: Tuple[ChargingHub, ...] = (
-    ChargingHub(
-        hub_id="HUB_01",
-        name="Hub 01 - Indiranagar 100ft Rd",
-        latitude=12.9718,
-        longitude=77.6412,
-        max_power_kw=60.0,
-        available_ports=3,
-        pricing_inr_kwh=19.0,
-    ),
-    ChargingHub(
-        hub_id="HUB_02",
-        name="Hub 02 - Koramangala 80ft Rd",
-        latitude=12.9352,
-        longitude=77.6245,
-        max_power_kw=50.0,
-        available_ports=2,
-        pricing_inr_kwh=18.0,
-    ),
-    ChargingHub(
-        hub_id="HUB_03",
-        name="Hub 03 - Hebbal Outer Ring Rd",
-        latitude=13.0358,
-        longitude=77.5970,
-        max_power_kw=60.0,
-        available_ports=4,
-        pricing_inr_kwh=17.5,
-    ),
-    ChargingHub(
-        hub_id="HUB_04",
-        name="Hub 04 - Electronic City Phase 1",
-        latitude=12.8452,
-        longitude=77.6602,
-        max_power_kw=50.0,
-        available_ports=2,
-        pricing_inr_kwh=18.5,
-    ),
-)
-
-CHARGING_HUBS_BY_ID: Dict[str, ChargingHub] = {hub.hub_id: hub for hub in CHARGING_HUBS}
+def _cache_put(key: Tuple[float, float, float, float], value: List[Waypoint]) -> None:
+    """LRU put: insert route and evict the oldest entry beyond the cap."""
+    _STREET_ROUTE_CACHE[key] = value
+    _STREET_ROUTE_CACHE.move_to_end(key)
+    while len(_STREET_ROUTE_CACHE) > _STREET_ROUTE_CACHE_MAX:
+        _STREET_ROUTE_CACHE.popitem(last=False)
 
 
 def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -97,17 +67,18 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 
 
 def get_osrm_street_route(lat1: float, lon1: float, lat2: float, lon2: float) -> List[Waypoint]:
-    """Fetch exact turn-by-turn road geometry from OSRM driving engine with fast in-memory LRU caching."""
+    """Fetch exact turn-by-turn road geometry from OSRM driving engine with bounded in-memory LRU caching."""
     key = (round(lat1, 4), round(lon1, 4), round(lat2, 4), round(lon2, 4))
-    if key in _STREET_ROUTE_CACHE:
-        return _STREET_ROUTE_CACHE[key]
+    cached = _cache_get(key)
+    if cached is not None:
+        return cached
 
     # Check if this query matches pre-cached detours in real_blr_routes.json
     detours = _CACHED_ROUTES.get("detours", {})
     for _, pts in detours.items():
         if pts and haversine_km(lat1, lon1, pts[0][0], pts[0][1]) < 0.6 and haversine_km(lat2, lon2, pts[-1][0], pts[-1][1]) < 0.6:
             res = [tuple(p) for p in pts]
-            _STREET_ROUTE_CACHE[key] = res
+            _cache_put(key, res)
             return res
 
     # Query OSRM public API
@@ -120,7 +91,7 @@ def get_osrm_street_route(lat1: float, lon1: float, lat2: float, lon2: float) ->
                 raw = data["routes"][0]["geometry"]["coordinates"]
                 res = [(round(pt[1], 6), round(pt[0], 6)) for pt in raw]
                 if len(res) >= 2:
-                    _STREET_ROUTE_CACHE[key] = res
+                    _cache_put(key, res)
                     return res
     except Exception as exc:
         logger.debug("OSRM query fell back to street interpolation: %s", exc)
@@ -136,7 +107,7 @@ def get_osrm_street_route(lat1: float, lon1: float, lat2: float, lon2: float) ->
             round(lon1 + (lon2 - lon1) * frac + curve_lon, 6)
         ))
     pts.append((lat2, lon2))
-    _STREET_ROUTE_CACHE[key] = pts
+    _cache_put(key, pts)
     return pts
 
 
@@ -148,6 +119,7 @@ def score_hubs_for_vehicle(
     current_soh_pct: float = 95.0,
     wh_per_km: float = 145.0,
     corridor_dest: Optional[Waypoint] = None,
+    battery_capacity_kwh: float = 40.5,
 ) -> List[Dict[str, Any]]:
     """Mathematical Multi-Criteria Decision Analysis (MCDA) Trip Planning & Charging Hub Optimizer.
 
@@ -155,7 +127,7 @@ def score_hubs_for_vehicle(
     1. Physics-based Energy Consumption to calculate Arrival SoC.
     2. Detour Overhead Km: dist(Vehicle -> Hub) + dist(Hub -> Destination) - dist(Vehicle -> Destination).
     3. Charging replenishment time: (Target 80% - Arrival SoC) * Capacity / Hub Power.
-    4. Queue Delay estimation using M/M/c queueing theory based on port availability.
+    4. Queue delay heuristic: linear in free-port scarcity (see QUEUE_WAIT_* constants).
     5. Net Mission Impact Delay (minutes): Travel overhead + Charging time + Queue delay.
     """
     scored_hubs: List[Dict[str, Any]] = []
@@ -171,7 +143,7 @@ def score_hubs_for_vehicle(
 
         # 2. Physics-based Arrival SoC prediction
         energy_to_hub_kwh = (dist_to_hub_km * wh_per_km) / 1000.0
-        usable_battery_kwh = 40.5 * (current_soh_pct / 100.0)
+        usable_battery_kwh = battery_capacity_kwh * (current_soh_pct / 100.0)
         soc_consumed_pct = (energy_to_hub_kwh / max(usable_battery_kwh, 1.0)) * 100.0
         arr_soc_pct = round(max(0.0, current_soc_pct - soc_consumed_pct), 1)
 
@@ -182,8 +154,8 @@ def score_hubs_for_vehicle(
         kwh_needed = (soc_deficit_to_80 / 100.0) * usable_battery_kwh
         est_charge_min = round((kwh_needed / max(hub.max_power_kw, 10.0)) * 60.0)
 
-        # 4. Queue Waiting Time Estimation (M/M/c queueing approximation)
-        queue_wait_min = round(max(0.0, (4 - hub.available_ports) * 3.5), 1)
+        # 4. Queue Waiting Time heuristic (linear in free-port scarcity at the hub)
+        queue_wait_min = round(max(0.0, (QUEUE_WAIT_REF_PORTS - hub.available_ports) * QUEUE_WAIT_PER_BUSY_PORT_MIN), 1)
 
         # 5. Travel Time Overhead (assuming 36 km/h urban Bengaluru average)
         travel_overhead_min = round((detour_overhead_km / 36.0) * 60.0, 1)

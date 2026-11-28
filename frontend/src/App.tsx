@@ -48,6 +48,14 @@ export const App: React.FC = () => {
 
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimeoutRef = useRef<number | null>(null);
+  const selectedAssetIdRef = useRef<string | null>(null);
+  const fleetStateRef = useRef<Record<string, string | undefined>>({});
+
+  // Keep refs in sync with state so the long-lived WebSocket handler can read
+  // current values without re-creating the connection on every change.
+  useEffect(() => {
+    selectedAssetIdRef.current = selectedAssetId;
+  }, [selectedAssetId]);
 
   // Fetch initial charging hubs
   useEffect(() => {
@@ -92,9 +100,13 @@ export const App: React.FC = () => {
     [fetchVehicleDetail],
   );
 
-  // Establish WebSocket connection with auto-reconnect
+  // Establish WebSocket connection with auto-reconnect (created exactly once;
+  // handlers read current state via refs instead of re-creating the socket)
   useEffect(() => {
+    let disposed = false;
+
     const connectWs = () => {
+      if (disposed) return;
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const wsUrl = `${protocol}//${window.location.host}/ws/fleet`;
 
@@ -114,29 +126,40 @@ export const App: React.FC = () => {
             (payload.fleet || []).forEach((v: EVTelemetry) => {
               if (v && v.asset_id) initialFleet[v.asset_id] = v;
             });
+            fleetStateRef.current = Object.fromEntries(
+              Object.entries(initialFleet).map(([id, v]) => [id, v.fleet_state]),
+            );
             setFleet(initialFleet);
             if (payload.hubs) setHubs(payload.hubs);
             if (payload.active_alerts) setAlerts(payload.active_alerts);
           } else if (payload.type === 'telemetry') {
             const assetId = payload.asset_id;
             const data: EVTelemetry = payload.data;
-            setFleet((prev) => {
-              const previousState = prev[assetId]?.fleet_state;
-              // If vehicle state transitioned (e.g. into REROUTING or CHARGING), refresh geometry once without glitching
-              if (assetId === selectedAssetId && previousState !== data.fleet_state) {
-                fetchVehicleDetail(assetId);
-              }
-              return {
-                ...prev,
-                [assetId]: data,
-              };
-            });
+            const previousState = fleetStateRef.current[assetId];
+            fleetStateRef.current[assetId] = data.fleet_state;
+            setFleet((prev) => ({
+              ...prev,
+              [assetId]: data,
+            }));
+            // If vehicle state transitioned (e.g. into REROUTING or CHARGING), refresh geometry once without glitching
+            if (assetId === selectedAssetIdRef.current && previousState !== data.fleet_state) {
+              fetchVehicleDetail(assetId);
+            }
           } else if (payload.type === 'alert') {
             const alertData: AlertEvent = payload.data;
             setAlerts((prev) => [alertData, ...prev.filter((a) => a.alert_id !== alertData.alert_id)]);
             // If alert belongs to selected vehicle, refresh detail once
-            if (alertData.asset_id === selectedAssetId) {
+            if (alertData.asset_id === selectedAssetIdRef.current) {
               fetchVehicleDetail(alertData.asset_id);
+            }
+          } else if (payload.type === 'alert_clear') {
+            const clearedAssetId: string = payload.asset_id;
+            const clearedType: string = payload.alert_type;
+            setAlerts((prev) =>
+              prev.filter((a) => !(a.asset_id === clearedAssetId && a.alert_type === clearedType)),
+            );
+            if (clearedAssetId === selectedAssetIdRef.current) {
+              fetchVehicleDetail(clearedAssetId);
             }
           }
         } catch (err) {
@@ -146,6 +169,7 @@ export const App: React.FC = () => {
 
       ws.onclose = () => {
         setWsConnected(false);
+        if (disposed) return;
         console.log('[VoltGrid] WebSocket disconnected, reconnecting in 2s...');
         reconnectTimeoutRef.current = window.setTimeout(connectWs, 2000);
       };
@@ -166,11 +190,12 @@ export const App: React.FC = () => {
     }, 15000);
 
     return () => {
+      disposed = true;
       clearInterval(pingInterval);
       if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
       if (wsRef.current) wsRef.current.close();
     };
-  }, [selectedAssetId, fetchVehicleDetail]);
+  }, [fetchVehicleDetail]);
 
   // Dispatch operator charger reroute
   const handleApproveReroute = async (assetId: string, targetHubId: string) => {
