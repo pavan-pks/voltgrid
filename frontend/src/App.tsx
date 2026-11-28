@@ -62,6 +62,8 @@ export const App: React.FC = () => {
   // dispatches, switches vehicle, or the van actually starts a charging leg.
   const previewHubRef = useRef<string | null>(null);
   const fleetStateRef = useRef<Record<string, string | undefined>>({});
+  const prevRemainingKmRef = useRef<Record<string, number>>({});
+  const prevMissionCountRef = useRef<Record<string, number | undefined>>({});
 
   // Keep refs in sync with state so the long-lived WebSocket handler can read
   // current values without re-creating the connection on every change.
@@ -204,6 +206,12 @@ export const App: React.FC = () => {
             fleetStateRef.current = Object.fromEntries(
               Object.entries(initialFleet).map(([id, v]) => [id, v.fleet_state]),
             );
+            prevRemainingKmRef.current = Object.fromEntries(
+              Object.entries(initialFleet).map(([id, v]) => [id, v.location?.remaining_route_km ?? 0]),
+            );
+            prevMissionCountRef.current = Object.fromEntries(
+              Object.entries(initialFleet).map(([id, v]) => [id, v.location?.mission_count]),
+            );
             setFleet(initialFleet);
             if (payload.hubs) setHubs(payload.hubs);
             if (payload.active_alerts) setAlerts(payload.active_alerts);
@@ -215,22 +223,27 @@ export const App: React.FC = () => {
             const data: EVTelemetry = payload.data;
             const previousState = fleetStateRef.current[assetId];
             fleetStateRef.current[assetId] = data.fleet_state;
-            let routeJumped = false;
-            setFleet((prev) => {
-              const prevRem = prev[assetId]?.location?.remaining_route_km ?? 0;
-              const nextRem = data.location?.remaining_route_km ?? 0;
-              routeJumped = Math.abs(nextRem - prevRem) > 1.5;
-              return {
-                ...prev,
-                [assetId]: data,
-              };
-            });
+            const prevRem = prevRemainingKmRef.current[assetId] ?? 0;
+            const nextRem = data.location?.remaining_route_km ?? 0;
+            const routeJumped = Math.abs(nextRem - prevRem) > 0.5;
+            prevRemainingKmRef.current[assetId] = nextRem;
+
+            const prevMission = prevMissionCountRef.current[assetId];
+            const nextMission = data.location?.mission_count;
+            const missionChanged =
+              prevMission !== undefined && nextMission !== undefined && prevMission !== nextMission;
+            prevMissionCountRef.current[assetId] = nextMission;
+
+            setFleet((prev) => ({
+              ...prev,
+              [assetId]: data,
+            }));
             // An active charging leg takes over the display from any manual preview.
             if (data.fleet_state === 'REROUTING' || data.fleet_state === 'CHARGING') {
               previewHubRef.current = null;
             }
             // Refresh geometry immediately on state transition OR new chained route
-            if (previousState !== data.fleet_state || routeJumped) {
+            if (previousState !== data.fleet_state || routeJumped || missionChanged) {
               if (assetId === selectedAssetIdRef.current) {
                 fetchVehicleDetail(assetId, previewHubRef.current ?? undefined);
               }
@@ -410,7 +423,7 @@ export const App: React.FC = () => {
 
           {/* Right Vehicle Inspector (Responsive overlay drawer on small screens) */}
           {selectedAssetId && (
-            <div className="z-30 h-full flex shrink-0 max-w-[360px] w-full absolute right-0 top-0 shadow-xl sm:relative sm:shadow-none">
+            <div className="z-30 h-full flex shrink-0 w-full sm:w-[340px] absolute right-0 top-0 shadow-xl sm:relative sm:shadow-none">
               <VehicleInspector
                 assetId={selectedAssetId}
                 detail={selectedDetail}

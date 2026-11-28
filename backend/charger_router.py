@@ -75,7 +75,7 @@ def nearest_hub_distance_km(lat: float, lon: float) -> float:
 
 def get_osrm_street_route(lat1: float, lon1: float, lat2: float, lon2: float) -> List[Waypoint]:
     """Fetch exact turn-by-turn road geometry from OSRM driving engine with bounded in-memory LRU caching."""
-    key = (round(lat1, 4), round(lon1, 4), round(lat2, 4), round(lon2, 4))
+    key = (round(lat1, 3), round(lon1, 3), round(lat2, 3), round(lon2, 3))
     cached = _cache_get(key)
     if cached is not None:
         return cached
@@ -92,7 +92,7 @@ def get_osrm_street_route(lat1: float, lon1: float, lat2: float, lon2: float) ->
     try:
         url = f"https://router.project-osrm.org/route/v1/driving/{lon1},{lat1};{lon2},{lat2}?overview=full&geometries=geojson"
         req = urllib.request.Request(url, headers={"User-Agent": "VoltGrid/1.0"})
-        with urllib.request.urlopen(req, timeout=3.5) as resp:
+        with urllib.request.urlopen(req, timeout=1.5) as resp:
             data = json.loads(resp.read().decode())
             if data.get("code") == "Ok" and data.get("routes"):
                 raw = data["routes"][0]["geometry"]["coordinates"]

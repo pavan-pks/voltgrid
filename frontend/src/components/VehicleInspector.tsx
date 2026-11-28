@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
-import { X, CheckCircle, ChevronDown, ChevronUp, RefreshCw } from 'lucide-react';
+import { X, CheckCircle, RefreshCw } from 'lucide-react';
 import { EVTelemetry, JourneyLeg, VehicleDetailResponse } from '../types/telemetry';
 import { pathLengthKm } from '../lib/geo';
+import { BatteryVanSchematic } from './BatteryVanSchematic';
+
+type InspectorTab = 'dispatch' | 'route' | 'battery';
 
 interface VehicleInspectorProps {
   assetId: string | null;
@@ -27,8 +30,7 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
   const [selectedHubId, setSelectedHubId] = useState<string | null>(null);
   const [rerouteSuccess, setRerouteSuccess] = useState<boolean>(false);
   const [showAllHubs, setShowAllHubs] = useState<boolean>(false);
-  const [showJourney, setShowJourney] = useState<boolean>(true);
-  const [showTechDetails, setShowTechDetails] = useState<boolean>(false);
+  const [activeTab, setActiveTab] = useState<InspectorTab>('dispatch');
   const [scanning, setScanning] = useState<boolean>(false);
   const [planEpoch, setPlanEpoch] = useState<number>(0);
 
@@ -153,140 +155,165 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
         </button>
       </div>
 
+      {/* Status line */}
+      <div className="px-4 py-2.5 border-b border-line flex items-start space-x-2 shrink-0">
+        <span className={`w-2 h-2 rounded-full mt-1 shrink-0 ${status.dotClass}`} />
+        <p className="text-[12px] leading-snug text-ink-2">{status.text}</p>
+      </div>
+
+      {/* Tab bar */}
+      <div className="grid grid-cols-3 border-b border-line shrink-0 bg-surface-2" role="tablist">
+        {(
+          [
+            ['dispatch', 'Dispatch'],
+            ['route', 'Route'],
+            ['battery', 'Battery'],
+          ] as const
+        ).map(([tabKey, label]) => {
+          const active = activeTab === tabKey;
+          return (
+            <button
+              key={tabKey}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setActiveTab(tabKey)}
+              className={`h-9 text-[11px] font-semibold uppercase tracking-[0.08em] border-b-2 transition-colors ${active
+                ? 'border-ink text-ink bg-surface'
+                : 'border-transparent text-ink-3 hover:text-ink-2'
+                }`}
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
+
       <div className="flex-1 overflow-y-auto">
-        {/* Status line */}
-        <div className="px-4 py-3 border-b border-line flex items-start space-x-2">
-          <span className={`w-2 h-2 rounded-full mt-1 shrink-0 ${status.dotClass}`} />
-          <p className="text-[12px] leading-relaxed text-ink-2">{status.text}</p>
-        </div>
-
-        {/* Range summary */}
-        <div className="px-4 py-3 border-b border-line">
-          <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-3 mb-3">
-            Range vs. trip
-          </div>
-          <div className="grid grid-cols-3">
-            <div>
-              <div className="text-[10px] text-ink-3">Battery</div>
-              <div className="font-mono font-semibold text-[18px] tabular-nums text-ink leading-tight">
-                {soc.toFixed(0)}%
+        {activeTab === 'dispatch' && (
+          <>
+            {/* Range summary */}
+            <div className="px-4 py-3 border-b border-line">
+              <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-3 mb-3">
+                Range vs. trip
               </div>
-            </div>
-            <div>
-              <div className="text-[10px] text-ink-3">Est. range</div>
-              <div className="font-mono font-semibold text-[18px] tabular-nums text-accent leading-tight">
-                {effectiveRange.toFixed(0)} km
-              </div>
-            </div>
-            <div>
-              <div className="text-[10px] text-ink-3">Trip left</div>
-              <div className="font-mono font-semibold text-[18px] tabular-nums text-ink leading-tight">
-                {remainingRoute.toFixed(0)} km
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between mt-3 mb-1.5 text-[10px] text-ink-3">
-            <span>Trip coverage</span>
-            <span className="font-mono font-semibold tabular-nums text-ink">{rangeCoveragePct}%</span>
-          </div>
-          <div className="h-1 w-full bg-surface-2 rounded-full overflow-hidden">
-            <div
-              className={`h-full rounded-full transition-all duration-300 ${
-                rangeCoveragePct < 85 ? 'bg-bad' : rangeCoveragePct < 100 ? 'bg-warn' : 'bg-ok'
-              }`}
-              style={{ width: `${rangeCoveragePct}%` }}
-            />
-          </div>
-        </div>
-
-        {/* Recommended charger */}
-        <div className="px-4 py-3 border-b border-line space-y-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-3">
-              Recommended charger
-            </span>
-            {hubs.length > 1 && (
-              <button
-                type="button"
-                onClick={() => setShowAllHubs((prev) => !prev)}
-                className="text-[10px] font-medium text-accent hover:underline"
-              >
-                {showAllHubs ? 'Show best only' : `Compare all (${hubs.length})`}
-              </button>
-            )}
-          </div>
-
-          <div className="space-y-1.5">
-            {(showAllHubs ? hubs : hubs.slice(0, 1)).map((hub, idx) => {
-              const isSelected = activeHubId === hub.hub_id;
-              return (
-                <div
-                  key={hub.hub_id}
-                  onClick={() => {
-                    setSelectedHubId(hub.hub_id);
-                    onPreviewHub?.(hub.hub_id);
-                  }}
-                  className={`px-3 py-2 rounded border cursor-pointer transition-colors ${
-                    isSelected
-                      ? 'border-accent bg-accent-soft'
-                      : 'border-line bg-surface hover:border-line-strong'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center space-x-2 min-w-0">
-                      {showAllHubs && (
-                        <span className="font-mono text-[10px] text-ink-3 w-3">{idx + 1}</span>
-                      )}
-                      <span className="text-[12px] font-semibold text-ink truncate">{hub.name}</span>
-                    </div>
-                    <span className="font-mono text-[11px] tabular-nums text-ink-2 shrink-0 ml-2">
-                      {hub.distance_km?.toFixed(1)} km
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between mt-1 font-mono text-[10px] tabular-nums text-ink-3">
-                    <span>Arrive {hub.arr_soc_pct?.toFixed(0) ?? '—'}%</span>
-                    <span>Charge {hub.est_charge_min ?? '—'} min</span>
-                    <span>{hub.available_ports} free</span>
+              <div className="grid grid-cols-3">
+                <div>
+                  <div className="text-[10px] text-ink-3">Battery</div>
+                  <div className="font-mono font-semibold text-[18px] tabular-nums text-ink leading-tight">
+                    {soc.toFixed(0)}%
                   </div>
                 </div>
-              );
-            })}
-          </div>
+                <div>
+                  <div className="text-[10px] text-ink-3">Est. range</div>
+                  <div className="font-mono font-semibold text-[18px] tabular-nums text-accent leading-tight">
+                    {effectiveRange.toFixed(0)} km
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-ink-3">Trip left</div>
+                  <div className="font-mono font-semibold text-[18px] tabular-nums text-ink leading-tight">
+                    {remainingRoute.toFixed(0)} km
+                  </div>
+                </div>
+              </div>
 
-          {/* Primary action */}
-          <button
-            onClick={handleRerouteClick}
-            disabled={isRerouting || isCharging || !activeHubId}
-            className={`w-full h-9 rounded text-[12px] font-semibold flex items-center justify-center space-x-2 transition-colors disabled:opacity-50 ${
-              isCharging
-                ? 'bg-surface-2 text-ink-3 cursor-not-allowed'
-                : hasAlert || isReroutingState
-                ? 'bg-warn text-white hover:opacity-90'
-                : 'bg-ink text-canvas hover:opacity-90'
-            }`}
-          >
-            {isRerouting ? (
-              <span>Sending…</span>
-            ) : rerouteSuccess ? (
-              <>
-                <CheckCircle className="w-4 h-4" />
-                <span>Route sent to van</span>
-              </>
-            ) : (
-              <span>Send to selected charger</span>
-            )}
-          </button>
-        </div>
+              <div className="flex items-center justify-between mt-3 mb-1.5 text-[10px] text-ink-3">
+                <span>Trip coverage</span>
+                <span className="font-mono font-semibold tabular-nums text-ink">{rangeCoveragePct}%</span>
+              </div>
+              <div className="h-1 w-full bg-surface-2 rounded-full overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${rangeCoveragePct < 85 ? 'bg-bad' : rangeCoveragePct < 100 ? 'bg-warn' : 'bg-ok'
+                    }`}
+                  style={{ width: `${rangeCoveragePct}%` }}
+                />
+              </div>
+            </div>
 
-        {/* Journey Planner: optimal route + charging stops (Dijkstra) */}
-        <div className="px-4 border-b border-line">
-          <div className="flex items-center gap-2 py-2">
-            <button
-              onClick={() => setShowJourney(!showJourney)}
-              className="flex-1 flex items-center justify-between text-[11px] font-semibold text-ink-2 hover:text-ink"
-            >
-              <span className="uppercase tracking-[0.08em] flex items-center gap-2">
+            {/* Recommended charger */}
+            <div className="px-4 py-3 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-3">
+                  Recommended charger
+                </span>
+                {hubs.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllHubs((prev) => !prev)}
+                    className="text-[10px] font-medium text-accent hover:underline"
+                  >
+                    {showAllHubs ? 'Show best only' : `Compare all (${hubs.length})`}
+                  </button>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                {(showAllHubs ? hubs : hubs.slice(0, 1)).map((hub, idx) => {
+                  const isSelected = activeHubId === hub.hub_id;
+                  return (
+                    <div
+                      key={hub.hub_id}
+                      onClick={() => {
+                        setSelectedHubId(hub.hub_id);
+                        onPreviewHub?.(hub.hub_id);
+                      }}
+                      className={`px-3 py-2 rounded border cursor-pointer transition-colors ${isSelected
+                        ? 'border-accent bg-accent-soft'
+                        : 'border-line bg-surface hover:border-line-strong'
+                        }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center space-x-2 min-w-0">
+                          {showAllHubs && (
+                            <span className="font-mono text-[10px] text-ink-3 w-3">{idx + 1}</span>
+                          )}
+                          <span className="text-[12px] font-semibold text-ink truncate">{hub.name}</span>
+                        </div>
+                        <span className="font-mono text-[11px] tabular-nums text-ink-2 shrink-0 ml-2">
+                          {hub.distance_km?.toFixed(1)} km
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between mt-1 font-mono text-[10px] tabular-nums text-ink-3">
+                        <span>Arrive {hub.arr_soc_pct?.toFixed(0) ?? '—'}%</span>
+                        <span>Charge {hub.est_charge_min ?? '—'} min</span>
+                        <span>{hub.available_ports} free</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Primary action */}
+              <button
+                onClick={handleRerouteClick}
+                disabled={isRerouting || isCharging || !activeHubId}
+                className={`w-full h-9 rounded text-[12px] font-semibold flex items-center justify-center space-x-2 transition-colors disabled:opacity-50 ${isCharging
+                  ? 'bg-surface-2 text-ink-3 cursor-not-allowed'
+                  : hasAlert || isReroutingState
+                    ? 'bg-warn text-white hover:opacity-90'
+                    : 'bg-ink text-canvas hover:opacity-90'
+                  }`}
+              >
+                {isRerouting ? (
+                  <span>Sending…</span>
+                ) : rerouteSuccess ? (
+                  <>
+                    <CheckCircle className="w-4 h-4" />
+                    <span>Route sent to van</span>
+                  </>
+                ) : (
+                  <span>Send to selected charger</span>
+                )}
+              </button>
+            </div>
+          </>
+        )}
+
+        {activeTab === 'route' && (
+          <div className="px-4 py-3">
+            <div className="flex items-center justify-between mb-3">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-3 flex items-center gap-2">
                 Route &amp; stops
                 {detail?.journey && (
                   <span className="normal-case font-mono text-[9px] px-1.5 py-0.5 rounded border border-line bg-surface-2 text-ink-2 tracking-normal">
@@ -294,20 +321,17 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
                   </span>
                 )}
               </span>
-              {showJourney ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            </button>
-            <button
-              onClick={handleRescan}
-              disabled={scanning}
-              className="flex items-center gap-1 h-7 px-2 rounded border border-line bg-surface-2 text-[10px] font-medium text-ink-2 hover:text-ink hover:border-ink-3 disabled:opacity-60"
-              title="Recompute the optimal journey — Dijkstra over routes and charging stops"
-            >
-              <RefreshCw className={`w-3 h-3 ${scanning ? 'animate-spin' : ''}`} />
-              {scanning ? 'Scanning' : 'Rescan'}
-            </button>
-          </div>
-          {showJourney && (
-            <div className="pb-3">
+              <button
+                onClick={handleRescan}
+                disabled={scanning}
+                className="flex items-center gap-1 h-7 px-2 rounded border border-line bg-surface-2 text-[10px] font-medium text-ink-2 hover:text-ink hover:border-ink-3 disabled:opacity-60"
+                title="Recompute the optimal journey — Dijkstra over routes and charging stops"
+              >
+                <RefreshCw className={`w-3 h-3 ${scanning ? 'animate-spin' : ''}`} />
+                {scanning ? 'Scanning' : 'Rescan'}
+              </button>
+            </div>
+            <div>
               {scanning || (!detail && !telemetry) ? (
                 /* Visible scan moment: the planner searching routes + hubs */
                 <div className="space-y-2.5" aria-live="polite">
@@ -319,7 +343,7 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
                   <div className="vg-scan-bar h-3 w-2/3" />
                   <div className="vg-scan-bar h-3 w-1/2" />
                 </div>
-              ) : detail?.journey ? (
+              ) : detail?.journey && !isReroutingState && !isCharging ? (
                 (() => {
                   const journey = detail.journey;
                   const socNow = telemetry?.battery?.state_of_charge_pct ?? 0;
@@ -413,41 +437,78 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
                   <div className="flex items-center gap-2.5">
                     <span className="w-2.5 h-2.5 rounded-full border-2 border-ink bg-surface shrink-0" />
                     <span className="text-[12px] font-semibold text-ink">Now</span>
+                    <span className="font-mono text-[10px] text-ink-3 ml-auto tabular-nums">
+                      SoC {soc.toFixed(0)}%
+                    </span>
                   </div>
 
                   {/* Leg: drive to the charge stop (or straight to the dock) */}
-                  <div className="flex items-center gap-2.5 h-6">
-                    <span className="w-2.5 flex justify-center self-stretch shrink-0">
-                      <span className="w-px h-full bg-line" />
-                    </span>
-                    <span className="font-mono text-[10px] text-ink-3">
-                      Drive {hasChargeBranch ? journeyLegLabel(journeyHub?.distance_km ?? 0) : journeyLegLabel(remainingRoute)}
-                    </span>
-                  </div>
-
-                  {hasChargeBranch && journeyHub ? (
-                    <>
-                      {/* Stage: charging stop */}
-                      <div className="flex items-center gap-2.5">
-                        <span className="w-2.5 h-2.5 rounded-full border-2 border-accent bg-accent shrink-0" />
-                        <div className="min-w-0">
-                          <div className="text-[12px] font-semibold text-ink truncate">{journeyHub.name}</div>
-                          <div className="text-[10px] text-ok">
-                            Charge to 80% · {journeyHub.est_charge_min ?? '—'} min
-                            {queueMin > 0 ? ` · queue ${queueMin} min` : ''}
-                          </div>
+                  {(() => {
+                    const detourLegKm = hasChargeBranch
+                      ? detourKm > 0
+                        ? detourKm
+                        : journeyHub?.distance_km ?? 0
+                      : remainingRoute;
+                    const legDrainPct = (km: number) =>
+                      usableKwh > 0 ? ((km * whPerKm) / 1000 / usableKwh) * 100 : 0;
+                    const arrHubSoc =
+                      journeyHub?.arr_soc_pct ?? Math.max(0, soc - legDrainPct(detourLegKm));
+                    const targetChargeSoc = chargeTarget ?? 80;
+                    const arrDockSoc = Math.max(
+                      0,
+                      (hasChargeBranch ? targetChargeSoc : soc) -
+                        legDrainPct(hasChargeBranch ? contKm : remainingRoute),
+                    );
+                    return (
+                      <>
+                        <div className="flex items-center gap-2.5 h-6">
+                          <span className="w-2.5 flex justify-center self-stretch shrink-0">
+                            <span className="w-px h-full bg-line" />
+                          </span>
+                          <span className="font-mono text-[10px] text-ink-3">
+                            Drive {journeyLegLabel(detourLegKm)}
+                          </span>
+                          <span className="font-mono text-[10px] text-ink-3 ml-auto tabular-nums">
+                            {soc.toFixed(0)}% → {(hasChargeBranch ? arrHubSoc : arrDockSoc).toFixed(0)}%
+                          </span>
                         </div>
-                      </div>
 
-                      {/* Leg: charge stop to delivery dock */}
-                      <div className="flex items-center gap-2.5 h-6">
-                        <span className="w-2.5 flex justify-center self-stretch shrink-0">
-                          <span className="w-px h-full bg-line" />
-                        </span>
-                        <span className="font-mono text-[10px] text-ink-3">Drive {journeyLegLabel(contKm)}</span>
-                      </div>
-                    </>
-                  ) : null}
+                        {hasChargeBranch && journeyHub ? (
+                          <>
+                            {/* Stage: charging stop */}
+                            <div className="flex items-center gap-2.5">
+                              <span className="w-2.5 h-2.5 rounded-full border-2 border-accent bg-accent shrink-0" />
+                              <div className="min-w-0 flex-1">
+                                <div className="text-[12px] font-semibold text-ink truncate">
+                                  {journeyHub.name}
+                                </div>
+                                <div className="text-[10px] text-ok">
+                                  Charge to {targetChargeSoc.toFixed(0)}% · {journeyHub.est_charge_min ?? '—'} min
+                                  {queueMin > 0 ? ` · queue ${queueMin} min` : ''}
+                                </div>
+                              </div>
+                              <span className="font-mono text-[10px] text-ink-3 tabular-nums shrink-0">
+                                {arrHubSoc.toFixed(0)}% → {targetChargeSoc.toFixed(0)}%
+                              </span>
+                            </div>
+
+                            {/* Leg: charge stop to delivery dock */}
+                            <div className="flex items-center gap-2.5 h-6">
+                              <span className="w-2.5 flex justify-center self-stretch shrink-0">
+                                <span className="w-px h-full bg-line" />
+                              </span>
+                              <span className="font-mono text-[10px] text-ink-3">
+                                Drive {journeyLegLabel(contKm)}
+                              </span>
+                              <span className="font-mono text-[10px] text-ink-3 ml-auto tabular-nums">
+                                {targetChargeSoc.toFixed(0)}% → {arrDockSoc.toFixed(0)}%
+                              </span>
+                            </div>
+                          </>
+                        ) : null}
+                      </>
+                    );
+                  })()}
 
                   {/* Stage: delivery */}
                   <div className="flex items-center gap-2.5">
@@ -462,20 +523,51 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
                 </>
               )}
             </div>
-          )}
-        </div>
+          </div>
+        )}
 
-        {/* Technical details */}
-        <div className="px-4 pb-4">
-          <button
-            onClick={() => setShowTechDetails(!showTechDetails)}
-            className="w-full flex items-center justify-between py-2.5 text-[11px] font-semibold text-ink-2 hover:text-ink"
-          >
-            <span className="uppercase tracking-[0.08em]">Battery &amp; telemetry details</span>
-            {showTechDetails ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-          </button>
+        {activeTab === 'battery' && (
+          <div className="px-4 py-3 space-y-3">
+            <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-3">
+              Battery health &amp; pack state
+            </div>
 
-          {showTechDetails && (
+            <BatteryVanSchematic
+              fleetState={live?.fleet_state}
+              socPct={soc}
+              sohPct={soh}
+              tempMaxC={tempMax}
+              isCharging={Boolean(isCharging)}
+              thermalGated={Boolean(thermalGated)}
+              powerKw={powerKw}
+              targetSocPct={chargeTarget}
+              thermalWatchEtaMin={thermalWatchEta}
+            />
+
+            <div className="grid grid-cols-3 border border-line rounded divide-x divide-line bg-surface">
+              <div className="p-2.5">
+                <div className="text-[10px] text-ink-3">SoC</div>
+                <div className="font-mono font-semibold text-[15px] tabular-nums text-ink">
+                  {soc.toFixed(0)}%
+                </div>
+              </div>
+              <div className="p-2.5">
+                <div className="text-[10px] text-ink-3">SoH</div>
+                <div className="font-mono font-semibold text-[15px] tabular-nums text-ink">
+                  {soh.toFixed(1)}%
+                </div>
+              </div>
+              <div className="p-2.5">
+                <div className="text-[10px] text-ink-3">Max temp</div>
+                <div
+                  className={`font-mono font-semibold text-[15px] tabular-nums ${tempMax > 45 ? 'text-bad' : tempMax > 40 ? 'text-warn' : 'text-ink'
+                    }`}
+                >
+                  {tempMax.toFixed(1)}°C
+                </div>
+              </div>
+            </div>
+
             <dl className="divide-y divide-line border-t border-line">
               {[
                 ['Pack temp (avg / max)', `${tempAvg.toFixed(1)}° / ${tempMax.toFixed(1)}°C`],
@@ -496,8 +588,8 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
                 </div>
               ))}
             </dl>
-          )}
-        </div>
+          </div>
+        )}
       </div>
     </aside>
   );

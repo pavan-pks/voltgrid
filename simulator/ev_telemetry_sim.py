@@ -228,17 +228,31 @@ class VehicleSimState:
         return True
 
     def start_next_mission(self) -> None:
-        """Chain the next delivery to any other delivery spot than the previous one.
+        """Chain the next delivery to a fixed deterministic destination for this van.
 
-        If current SoC cannot complete the next job while staying above the 15%
-        reserve + 8% post-delivery escape floor, route to the best charging hub first.
+        Each van cycles through a fixed pair of Bengaluru destinations (excluding
+        its current spot) so routes never bounce randomly. If current SoC cannot
+        complete the next job while staying above the 15% reserve + 8% post-delivery
+        escape floor, route to the best charging hub first.
         """
         self.mission_count += 1
+        fixed_loops: dict[str, tuple[int, ...]] = {
+            "EV_041": (3, 0, 2),   # Whitefield ITPL -> MG Road -> Koramangala
+            "EV_042": (8, 5, 1),   # Electronic City -> Jayanagar -> Indiranagar
+            "EV_043": (6, 9, 7),   # Hebbal -> Marathahalli -> Yelahanka
+            "EV_044": (10, 4, 11), # Rajajinagar -> JP Nagar -> Banashankari
+            "EV_045": (7, 1, 3),   # Yelahanka -> Indiranagar -> Whitefield
+        }
+        loop_indices = fixed_loops.get(self.profile.asset_id, tuple(range(len(DELIVERY_DESTINATIONS))))
+        ordered = [DELIVERY_DESTINATIONS[i % len(DELIVERY_DESTINATIONS)] for i in loop_indices]
         candidates = [
+            d for d in ordered
+            if haversine_km(self.current_lat, self.current_lon, d[1][0], d[1][1]) > 1.0
+        ] or [
             d for d in DELIVERY_DESTINATIONS
             if haversine_km(self.current_lat, self.current_lon, d[1][0], d[1][1]) > 1.0
-        ] or DELIVERY_DESTINATIONS
-        dest_name, (dest_lat, dest_lon) = self._mission_rng.choice(candidates)
+        ] or list(DELIVERY_DESTINATIONS)
+        dest_name, (dest_lat, dest_lon) = candidates[(self.mission_count - 1) % len(candidates)]
         next_dest: Waypoint = (dest_lat, dest_lon)
         start: Waypoint = (self.current_lat, self.current_lon)
 
@@ -525,6 +539,7 @@ class VehicleSimState:
                 "speed_kmh": speed_kmh,
                 "heading_deg": self.current_heading,
                 "remaining_route_km": remaining_route_km,
+                "mission_count": self.mission_count,
             },
         }
 

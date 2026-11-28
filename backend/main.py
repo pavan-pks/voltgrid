@@ -170,9 +170,14 @@ def get_vehicle_detail(asset_id: str, hub_id: Optional[str] = None) -> Dict[str,
         telemetry.get("battery_capacity_kwh", profile.battery_capacity_kwh or DEFAULT_BATTERY_CAPACITY_KWH)
     )
 
+    fleet_state = str(telemetry.get("fleet_state") or "")
+    is_charging_leg = fleet_state in ("REROUTING", "CHARGING")
+
     # ---- Optimal door-to-door journey (Dijkstra with charging stops) ------
     # Scans the whole trip and inserts charging stops where the pack cannot
     # make it; drives the animated charging branch and the Route & stops panel.
+    # Run the graph search without OSRM geometry first (<1ms), then fetch street
+    # geometry only for the winning multi-leg charging branch when needed.
     journey: Optional[Dict[str, Any]] = None
     if corridor_dest is not None:
         try:
@@ -187,7 +192,19 @@ def get_vehicle_detail(asset_id: str, hub_id: Optional[str] = None) -> Dict[str,
                 usable_kwh=max(battery_capacity_kwh * (soh / 100.0), 1.0),
                 wh_per_km=wh_per_km,
                 drain_scale=float(os.environ.get("VOLTGRID_DRAIN_SCALE", "1.0")),
+                include_geometry=False,
             ).to_dict()
+            if not is_charging_leg and not hub_id and journey.get("charge_stops", 0) > 0:
+                for leg in journey.get("legs", []):
+                    if leg.get("kind") == "drive":
+                        a = leg["from_latlon"]
+                        b = leg["to_latlon"]
+                        try:
+                            pts = get_osrm_street_route(a[0], a[1], b[0], b[1])
+                            if len(pts) >= 2:
+                                leg["waypoints"] = [[round(lat, 6), round(lon, 6)] for lat, lon in pts]
+                        except Exception:
+                            pass
         except Exception:
             logger.exception("Journey planning failed for %s", asset_id)
             journey = None
@@ -206,8 +223,6 @@ def get_vehicle_detail(asset_id: str, hub_id: Optional[str] = None) -> Dict[str,
     # Show only the active path:
     # - Heading to delivery: show delivery path (reachable/shortfall), plus detour only on explicit hub_id preview.
     # - Heading to charger (REROUTING / CHARGING): show detour to that hub + continuation from hub to delivery dock.
-    fleet_state = str(telemetry.get("fleet_state") or "")
-    is_charging_leg = fleet_state in ("REROUTING", "CHARGING")
     active_hub_id = (
         (live_route.target_hub_id if live_route else None)
         or telemetry.get("charging", {}).get("charging_station_id")

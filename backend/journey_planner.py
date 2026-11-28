@@ -139,6 +139,7 @@ def plan_journey(
     drain_scale: float = 1.0,
     queue_min_fn: Optional[Callable[[Any], float]] = None,
     geometry_fn: Optional[GeometryFn] = None,
+    include_geometry: bool = True,
 ) -> JourneyPlan:
     """Minimum door-to-door time journey, inserting charging stops as needed.
 
@@ -318,7 +319,11 @@ def plan_journey(
                     drive_min=drive_min(i, j),
                     soc_start_pct=soc_i,
                     soc_end_pct=soc_j,
-                    waypoints=_nearest_geometry(nodes[i][1], nodes[j][1]),
+                    waypoints=(
+                        _nearest_geometry(nodes[i][1], nodes[j][1])
+                        if include_geometry
+                        else [nodes[i][1], nodes[j][1]]
+                    ),
                 )
             )
 
