@@ -34,7 +34,7 @@ export const FleetRoster: React.FC<FleetRosterProps> = ({
   onSelectVehicle,
 }) => {
   return (
-    <aside className="w-[268px] bg-surface border-r border-line flex flex-col h-full shrink-0 select-none z-20">
+    <aside className="w-[268px] max-w-[85vw] bg-surface border-r border-line flex flex-col h-full shrink-0 select-none z-20">
       {/* Panel header */}
       <div className="h-11 px-4 border-b border-line flex items-center justify-between shrink-0">
         <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-2">

@@ -283,6 +283,27 @@ def post_reset() -> Dict[str, Any]:
     }
 
 
+class AutopilotRequest(BaseModel):
+    enabled: bool
+
+
+@app.get("/api/autopilot")
+def get_autopilot() -> Dict[str, Any]:
+    """Autopilot status: automatic dispatch based on charge and temperature."""
+    from backend import autopilot as ap
+
+    return {"enabled": ap.is_enabled()}
+
+
+@app.post("/api/autopilot")
+def post_autopilot(payload: AutopilotRequest) -> Dict[str, Any]:
+    """Enable or disable autopilot dispatch."""
+    from backend import autopilot as ap
+
+    ap.set_enabled(payload.enabled)
+    return {"enabled": ap.is_enabled()}
+
+
 @app.websocket("/ws/fleet")
 async def websocket_fleet(websocket: WebSocket) -> None:
     """Real-time bidirectional WebSocket stream for fleet telemetry and alerts."""

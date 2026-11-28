@@ -31,10 +31,13 @@ export const App: React.FC = () => {
   const [selectedDetail, setSelectedDetail] = useState<VehicleDetailResponse | null>(null);
   const [wsConnected, setWsConnected] = useState<boolean>(false);
   const [simControlsOpen, setSimControlsOpen] = useState<boolean>(false);
-  const [showRoster, setShowRoster] = useState<boolean>(true);
+  const [showRoster, setShowRoster] = useState<boolean>(
+    () => typeof window === 'undefined' || window.innerWidth >= 1024,
+  );
   const [activeView, setActiveView] = useState<AppView>(getViewFromHash);
   const [isResetting, setIsResetting] = useState<boolean>(false);
   const [isRerouting, setIsRerouting] = useState<boolean>(false);
+  const [autopilotEnabled, setAutopilotEnabled] = useState<boolean>(true);
   const { theme, toggleTheme } = useTheme();
 
   const handleChangeView = useCallback((view: AppView) => {
@@ -77,7 +80,28 @@ export const App: React.FC = () => {
         if (data.active_alerts) setAlerts(data.active_alerts);
       })
       .catch((err) => console.error('Failed to fetch initial alerts:', err));
+
+    fetch('/api/autopilot')
+      .then((res) => res.json())
+      .then((data) => {
+        if (typeof data.enabled === 'boolean') setAutopilotEnabled(data.enabled);
+      })
+      .catch((err) => console.error('Failed to fetch autopilot status:', err));
   }, []);
+
+  const handleToggleAutopilot = useCallback(async () => {
+    const next = !autopilotEnabled;
+    setAutopilotEnabled(next);
+    try {
+      await fetch('/api/autopilot', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: next }),
+      });
+    } catch (err) {
+      console.error('Failed to toggle autopilot:', err);
+    }
+  }, [autopilotEnabled]);
 
   // Fetch detail for selected vehicle (optionally previewing a specific charging hub)
   const fetchVehicleDetail = useCallback(async (assetId: string, hubId?: string) => {
@@ -96,6 +120,11 @@ export const App: React.FC = () => {
   const handleSelectVehicle = useCallback(
     (assetId: string | null) => {
       setSelectedAssetId(assetId);
+      // On small screens the roster overlays the map; close it when diving into
+      // a vehicle so the map + inspector stay visible.
+      if (assetId && window.innerWidth < 1024) {
+        setShowRoster(false);
+      }
       if (assetId) {
         fetchVehicleDetail(assetId);
       } else {
@@ -300,6 +329,8 @@ export const App: React.FC = () => {
         fleet={fleet}
         alerts={alerts}
         wsConnected={wsConnected}
+        autopilotEnabled={autopilotEnabled}
+        onToggleAutopilot={handleToggleAutopilot}
         onOpenSimControls={() => setSimControlsOpen(true)}
         onResetDemo={handleResetDemo}
         isResetting={isResetting}
@@ -323,15 +354,21 @@ export const App: React.FC = () => {
         />
       ) : (
         <div className="flex-1 flex overflow-hidden relative">
-          {/* Left Fleet Roster (Collapsible & Responsive) */}
+          {/* Left Fleet Roster: docked on large screens, overlay drawer below */}
           {showRoster && (
-            <div className="z-20 h-full flex shrink-0">
-              <FleetRoster
-                fleet={fleet}
-                selectedAssetId={selectedAssetId}
-                onSelectVehicle={handleSelectVehicle}
+            <>
+              <div
+                className="lg:hidden fixed inset-0 z-30 bg-black/30"
+                onClick={() => setShowRoster(false)}
               />
-            </div>
+              <div className="z-40 h-full flex shrink-0 absolute left-0 top-0 bottom-0 shadow-xl lg:static lg:z-20 lg:shadow-none">
+                <FleetRoster
+                  fleet={fleet}
+                  selectedAssetId={selectedAssetId}
+                  onSelectVehicle={handleSelectVehicle}
+                />
+              </div>
+            </>
           )}
 
           {/* Center 2.5D Bengaluru Map */}
@@ -347,7 +384,7 @@ export const App: React.FC = () => {
 
           {/* Right Vehicle Inspector (Responsive overlay drawer on small screens) */}
           {selectedAssetId && (
-            <div className="z-30 h-full flex shrink-0 max-w-[360px] w-full absolute right-0 top-0 sm:relative">
+            <div className="z-30 h-full flex shrink-0 max-w-[360px] w-full absolute right-0 top-0 shadow-xl sm:relative sm:shadow-none">
               <VehicleInspector
                 assetId={selectedAssetId}
                 detail={selectedDetail}
@@ -371,6 +408,8 @@ export const App: React.FC = () => {
 
       {/* Simulation Controls Slide-over */}
       <SimControlsDrawer
+        autopilotEnabled={autopilotEnabled}
+        onToggleAutopilot={handleToggleAutopilot}
         isOpen={simControlsOpen}
         onClose={() => setSimControlsOpen(false)}
         onResetDemo={handleResetDemo}

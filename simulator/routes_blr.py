@@ -117,6 +117,25 @@ def generate_detour_waypoints(
 
 
 # All waypoints are verified inside Bengaluru bounds: lat 12.80..13.20, lon 77.45..77.80.
+
+# Delivery destinations for chained missions: after completing a drop, the van
+# starts its next route from the delivery spot itself (it never respawns at the
+# original corridor start).
+DELIVERY_DESTINATIONS: tuple[tuple[str, Waypoint], ...] = (
+    ("MG Road", (12.9756, 77.6068)),
+    ("Indiranagar 100ft Rd", (12.9784, 77.6408)),
+    ("Koramangala 5th Block", (12.9352, 77.6245)),
+    ("Whitefield ITPL", (12.9850, 77.7350)),
+    ("JP Nagar Phase 2", (12.9063, 77.5857)),
+    ("Jayanagar 4th Block", (12.9250, 77.5938)),
+    ("Hebbal Junction", (13.0358, 77.5970)),
+    ("Yelahanka New Town", (13.1005, 77.5963)),
+    ("Electronic City Phase 1", (12.8452, 77.6602)),
+    ("Marathahalli Bridge", (12.9591, 77.6974)),
+    ("Rajajinagar 1st Block", (12.9916, 77.5522)),
+    ("Banashankari 2nd Stage", (12.9250, 77.5468)),
+)
+
 VEHICLE_PROFILES: dict[str, VehicleRouteProfile] = {
     "EV_041": VehicleRouteProfile(
         asset_id="EV_041",

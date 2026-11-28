@@ -50,6 +50,14 @@ pip install websockets         # enables the live telemetry WebSocket
 python scripts/demo_server.py  # console at http://localhost:8000
 ```
 
+The demo runs at 18x real-time pacing so a full drive → charge → deliver cycle
+is visible within a minute or two. **Autopilot** is on by default (toggle via the
+`Auto` button or `POST /api/autopilot`): it watches every van's charge and
+temperature and dispatches charging reroutes automatically, and after each
+delivery the van starts its next mission from the delivery spot itself — it never
+respawns at the corridor start. Operator reroute/reset buttons act directly on
+the in-process simulators.
+
 The Condense stream-processing logic lives in `condense_pipeline/` and runs in
 Condense Cloud against the same topics. Smoke-run the transforms locally with:
 

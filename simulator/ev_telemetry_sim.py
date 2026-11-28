@@ -14,6 +14,7 @@ import json
 import logging
 import math
 import os
+import random
 import signal
 import sys
 import threading
@@ -38,6 +39,7 @@ from simulator.config import (
     get_kafka_producer_config,
 )
 from simulator.routes_blr import (
+    DELIVERY_DESTINATIONS,
     VEHICLE_PROFILES,
     VehicleRouteProfile,
     Waypoint,
@@ -96,7 +98,16 @@ class VehicleSimState:
 
     tick_count: int = 0
 
+    # Chained-delivery mission state: after each drop the van continues from the
+    # delivery spot with a fresh destination instead of respawning at the start.
+    mission_count: int = 0
+    mission_complete: bool = False
+    current_dest: Waypoint = field(init=False)
+    extra_remaining_km: float = field(init=False)
+    _mission_rng: random.Random = field(init=False, repr=False)
+
     def __post_init__(self) -> None:
+        self._mission_rng = random.Random(f"{self.profile.asset_id}:chained-missions")
         self.reset_to_profile()
 
     def reset_to_profile(self) -> None:
@@ -116,6 +127,11 @@ class VehicleSimState:
         self.target_hub_id = None
         self.charging_power_kw = 0.0
         self.charging_ticks = 0
+
+        self.mission_count = 0
+        self.mission_complete = False
+        self.current_dest = self.profile.waypoints[-1]
+        self.extra_remaining_km = self.profile.extra_remaining_km
 
         if self.profile.scenario == "thermal_stress":
             self.coolant_inlet_c = 34.0
@@ -162,10 +178,51 @@ class VehicleSimState:
         self.mode = "REROUTING"
         return True
 
+    def start_next_mission(self) -> None:
+        """Chain the next delivery: new route starting at the current (delivery) spot.
+
+        The vehicle never respawns at the original corridor start.
+        """
+        self.mission_count += 1
+        dest_name, (dest_lat, dest_lon) = self._mission_rng.choice(DELIVERY_DESTINATIONS)
+        start: Waypoint = (self.current_lat, self.current_lon)
+        try:
+            from backend.charger_router import get_osrm_street_route
+
+            pts = get_osrm_street_route(start[0], start[1], dest_lat, dest_lon)
+            waypoints = (
+                list(pts)
+                if len(pts) >= 2
+                else generate_detour_waypoints(start, (dest_lat, dest_lon), num_intermediate=8)
+            )
+        except Exception:
+            waypoints = list(generate_detour_waypoints(start, (dest_lat, dest_lon), num_intermediate=8))
+        if not waypoints or waypoints[0] != start:
+            waypoints.insert(0, start)
+
+        self.current_waypoints = waypoints
+        self.segment_lengths = compute_segment_lengths_km(self.current_waypoints)
+        self.segment_idx = 0
+        self.segment_progress_km = 0.0
+        self.mode = "DRIVING"
+        self.mission_complete = False
+        self.current_dest = (dest_lat, dest_lon)
+        self.extra_remaining_km = 0.0
+        logger.info(
+            "[%s] Delivery complete (drop #%d). New mission from delivery spot -> %s",
+            self.profile.asset_id,
+            self.mission_count,
+            dest_name,
+        )
+
     def step(self, dt_sec: float) -> dict[str, Any]:
         """Advance vehicle state by dt_sec and return an ev_battery_telemetry v1.0 payload."""
         self.tick_count += 1
         usable_capacity_kwh = self.profile.battery_capacity_kwh * (self.soh_pct / 100.0)
+
+        # Chain the next delivery from the current position (no respawn at start)
+        if self.mission_complete and self.mode in ("DRIVING", "RESUMED"):
+            self.start_next_mission()
 
         # ---------------------------------------------------------
         # 1. State Machine: CHARGING AT HUB
@@ -182,14 +239,15 @@ class VehicleSimState:
             # Negative current denotes DC fast charging into pack
             battery_current_amp = -round((self.charging_power_kw * 1000.0) / max(battery_voltage, 1.0), 2)
 
-            # Accelerated charging rate for clean hackathon demo pacing (~1.2% per tick)
+            # Accelerated charging rate for demo pacing (≥4% SoC per tick)
             soc_gain_pct = (self.charging_power_kw * (dt_sec / 3600.0) / usable_capacity_kwh) * 100.0 * 2.8
-            self.soc_pct = min(100.0, self.soc_pct + max(0.9, soc_gain_pct))
+            self.soc_pct = min(100.0, self.soc_pct + max(4.0, soc_gain_pct))
 
-            # Active chiller cooling during fast charge
-            self.temp_avg_c = max(30.0, self.temp_avg_c - 0.45)
+            # Active chiller cooling during fast charge (strong: pack recovers
+            # to nominal within one short charge session)
+            self.temp_avg_c = max(30.0, self.temp_avg_c - 2.5)
             self.temp_max_c = max(31.5, round(self.temp_avg_c + 1.2, 2))
-            self.coolant_inlet_c = max(24.0, self.coolant_inlet_c - 0.35)
+            self.coolant_inlet_c = max(24.0, self.coolant_inlet_c - 1.2)
             self.coolant_outlet_c = max(27.5, round(self.coolant_inlet_c + 3.0, 2))
 
             remaining_route_km = 0.0
@@ -205,8 +263,8 @@ class VehicleSimState:
                 self.mode = "RESUMED"
                 self.is_charging = False
                 self.charging_power_kw = 0.0
-                # Route from charging hub to final corridor destination along real streets
-                dest_lat, dest_lon = self.profile.waypoints[-1]
+                # Route from charging hub to the current mission destination along real streets
+                dest_lat, dest_lon = self.current_dest
                 try:
                     from backend.charger_router import get_osrm_street_route
 
@@ -237,8 +295,9 @@ class VehicleSimState:
             speed_wave = math.sin(self.tick_count * 0.25 + _stable_asset_phase(self.profile.asset_id))
             speed_kmh = round(max(14.0, self.profile.base_speed_kmh + 4.5 * speed_wave), 2)
 
-            # Consistent 6x simulation pacing across DRIVING, REROUTING, and RESUMED states
-            distance_km = (speed_kmh / 3600.0) * dt_sec * 6.0
+            # Demo pacing: 18x real-time so a full drive/charge/deliver cycle is
+            # visible within a minute or two.
+            distance_km = (speed_kmh / 3600.0) * dt_sec * 18.0
 
             self._advance_route(distance_km)
 
@@ -278,11 +337,11 @@ class VehicleSimState:
                     self.mode = "CHARGING"
                     self.charging_ticks = 0
             else:
-                remaining_route_km = round(corridor_rem_km + self.profile.extra_remaining_km, 2)
+                remaining_route_km = round(corridor_rem_km + self.extra_remaining_km, 2)
 
             # Thermal behavior during driving
             if self.profile.scenario == "thermal_stress" and self.mode != "RESUMED":
-                self.temp_avg_c = min(49.8, self.temp_avg_c + 0.35)
+                self.temp_avg_c = min(49.8, self.temp_avg_c + 0.25)
                 self.temp_max_c = min(52.8, round(self.temp_avg_c + 2.6, 2))
                 self.coolant_inlet_c = min(38.0, self.coolant_inlet_c + 0.12)
                 self.coolant_outlet_c = min(48.2, round(self.coolant_inlet_c + 5.8 + min(4.0, self.tick_count * 0.16), 2))
@@ -350,7 +409,11 @@ class VehicleSimState:
                 if self.segment_idx >= len(self.segment_lengths):
                     if self.mode == "REROUTING":
                         return
-                    self.segment_idx = 0
+                    # Delivery complete: stop at the endpoint; step() chains the
+                    # next mission from this spot.
+                    self.segment_idx = len(self.segment_lengths) - 1
+                    self.mission_complete = True
+                    return
                 continue
             zero_len_skips = 0
             if self.segment_progress_km + remaining < seg_len:
@@ -367,8 +430,12 @@ class VehicleSimState:
                         self.segment_progress_km = seg_len
                         break
                     else:
-                        # Loop continuous route
-                        self.segment_idx = 0
+                        # Delivery complete: stop at the endpoint; step() chains
+                        # the next mission from this spot (no wrap to start).
+                        self.segment_idx = len(self.segment_lengths) - 1
+                        self.segment_progress_km = seg_len
+                        self.mission_complete = True
+                        break
 
 
 def _delivery_callback(err: Any, msg: Any) -> None:

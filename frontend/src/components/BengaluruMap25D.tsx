@@ -12,6 +12,20 @@ const BASEMAP_STYLES: Record<Theme, string> = {
   dark: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
 };
 
+type ViewMode = '2d' | '3d' | 'drone';
+
+const VIEW_CAMERA: Record<ViewMode, { pitch: number; bearing: number; zoom: number }> = {
+  '2d': { pitch: 0, bearing: 0, zoom: 11.9 },
+  '3d': { pitch: 50, bearing: -12, zoom: 12.2 },
+  drone: { pitch: 60, bearing: -12, zoom: 12.8 },
+};
+
+const VIEW_LABELS: Record<ViewMode, string> = {
+  '2d': '2D',
+  '3d': '3D',
+  drone: 'Drone',
+};
+
 interface BengaluruMap25DProps {
   fleet: Record<string, EVTelemetry>;
   hubs: ChargingHub[];
@@ -269,6 +283,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
   const vanHitPositionsRef = useRef<Record<string, { x: number; y: number }>>({});
   const onSelectRef = useRef(onSelectVehicle);
   const mapRef = useRef<maplibregl.Map | null>(null);
+  const fleetRef = useRef<Record<string, EVTelemetry>>(fleet);
   const vehicleLabelsRef = useRef<Record<string, maplibregl.Marker>>({});
   const hubMarkersRef = useRef<Record<string, maplibregl.Marker>>({});
   const destDockMarkerRef = useRef<maplibregl.Marker | null>(null);
@@ -278,9 +293,8 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
   const detourAnimFrameRef = useRef<number | null>(null);
   const lastDetourKeyRef = useRef<string>('');
 
-  const [is25D, setIs25D] = useState<boolean>(true);
-  const [droneMode, setDroneMode] = useState<boolean>(true);
-  const droneModeRef = useRef<boolean>(true);
+  const [viewMode, setViewMode] = useState<ViewMode>('3d');
+  const viewModeRef = useRef<ViewMode>('3d');
 
   useEffect(() => {
     selectedAssetRef.current = selectedAssetId;
@@ -291,12 +305,16 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
   }, [hubs]);
 
   useEffect(() => {
+    fleetRef.current = fleet;
+  }, [fleet]);
+
+  useEffect(() => {
     onSelectRef.current = onSelectVehicle;
   }, [onSelectVehicle]);
 
   useEffect(() => {
-    droneModeRef.current = droneMode;
-  }, [droneMode]);
+    viewModeRef.current = viewMode;
+  }, [viewMode]);
 
   // Initialize MapLibre GL with Google-Maps-like Voyager style + Three.js 3D Vans Layer
   useEffect(() => {
@@ -602,26 +620,26 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
     };
   }, [theme]);
 
-  const toggle25D = () => {
+  const changeViewMode = (mode: ViewMode) => {
+    setViewMode(mode);
     const map = mapRef.current;
-    if (!map) return;
-    map.easeTo({
-      pitch: is25D ? 0 : 45,
-      bearing: is25D ? 0 : -10,
-      duration: 500,
-    });
-    setIs25D(!is25D);
+    // When a vehicle is selected the framing effect below re-frames the camera;
+    // otherwise ease to the new perspective in place.
+    if (!map || selectedAssetRef.current) return;
+    const cam = VIEW_CAMERA[mode];
+    map.easeTo({ pitch: cam.pitch, bearing: cam.bearing, duration: 500 });
   };
 
   const handleResetToFleetView = () => {
     onSelectVehicle(null);
     const map = mapRef.current;
     if (map) {
+      const cam = VIEW_CAMERA[viewModeRef.current];
       map.flyTo({
         center: [77.6100, 12.9550],
-        zoom: 12.2,
-        pitch: is25D ? 45 : 0,
-        bearing: is25D ? -10 : 0,
+        zoom: cam.zoom,
+        pitch: cam.pitch,
+        bearing: cam.bearing,
         duration: 500,
       });
     }
@@ -763,21 +781,22 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
     const map = mapRef.current;
     if (!map || !selectedAssetId) return;
 
-    const selectedVehicle = fleet[selectedAssetId];
+    const cam = VIEW_CAMERA[viewMode];
+    const selectedVehicle = fleetRef.current[selectedAssetId];
     const selectedLoc = selectedVehicle?.location
       ? sanitizeLatLng(selectedVehicle.location.latitude, selectedVehicle.location.longitude)
       : null;
     if (selectedLoc) {
       map.flyTo({
         center: [selectedLoc[1], selectedLoc[0]],
-        zoom: droneMode ? 16.0 : 13.8,
-        pitch: droneMode ? 62 : is25D ? 45 : 0,
-        bearing: droneMode ? selectedVehicle.location.heading_deg || 0 : is25D ? -10 : 0,
+        zoom: viewMode === 'drone' ? 16.0 : viewMode === '3d' ? 15.0 : 14.5,
+        pitch: viewMode === 'drone' ? 62 : cam.pitch,
+        bearing: viewMode === 'drone' ? selectedVehicle.location.heading_deg || 0 : cam.bearing,
         duration: 600,
       });
     }
 
-    if (!droneMode) return;
+    if (viewMode !== 'drone') return;
 
     let droneFrameId: number | null = null;
     let droneActive = false;
@@ -786,7 +805,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
     }, 650);
 
     const trackDrone = () => {
-      if (droneActive && droneModeRef.current && selectedAssetRef.current === selectedAssetId) {
+      if (droneActive && viewModeRef.current === 'drone' && selectedAssetRef.current === selectedAssetId) {
         const anim = animStatesRef.current[selectedAssetId];
         if (anim && mapRef.current) {
           // Smoothly chase right behind the 3D van
@@ -808,7 +827,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
       window.clearTimeout(startDelay);
       if (droneFrameId) cancelAnimationFrame(droneFrameId);
     };
-  }, [selectedAssetId, droneMode, is25D]);
+  }, [selectedAssetId, viewMode]);
 
   // Update Route Polylines & Growing Detour Animation
   useEffect(() => {
@@ -962,54 +981,46 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
       <div ref={mapContainer} className="absolute inset-0 w-full h-full" />
       <canvas ref={overlayCanvasRef} className="absolute inset-0 w-full h-full pointer-events-none z-10" />
 
-      {/* Top-Left Map Controls */}
-      <div className="absolute top-3 left-3 z-20 flex flex-wrap items-center gap-1 bg-surface border border-line rounded p-1 select-none">
-        <button
-          onClick={toggle25D}
-          className={`h-7 px-2.5 text-[11px] font-semibold rounded-[3px] flex items-center space-x-1.5 transition-colors ${
-            is25D ? 'bg-ink text-canvas' : 'text-ink-2 hover:bg-surface-2'
-          }`}
-        >
-          <Box className="w-3.5 h-3.5" />
-          <span>3D View</span>
-        </button>
-        <button
-          onClick={toggle25D}
-          className={`h-7 px-2.5 text-[11px] font-semibold rounded-[3px] flex items-center space-x-1.5 transition-colors ${
-            !is25D ? 'bg-ink text-canvas' : 'text-ink-2 hover:bg-surface-2'
-          }`}
-        >
-          <Layers className="w-3.5 h-3.5" />
-          <span>2D Flat</span>
-        </button>
-
-        {selectedAssetId && (
-          <>
+      {/* Top-Left Map Controls: camera view modes + fleet reset */}
+      <div className="absolute top-3 left-3 z-20 flex flex-wrap items-center gap-1.5 bg-surface border border-line rounded p-1 select-none">
+        <div className="flex items-center bg-surface-2 rounded-[3px] p-0.5">
+          {(['2d', '3d', 'drone'] as ViewMode[]).map((mode) => (
             <button
-              onClick={() => setDroneMode((prev) => !prev)}
-              title="Toggle drone follow camera"
-              className={`h-7 px-2.5 text-[11px] font-semibold rounded-[3px] flex items-center space-x-1.5 transition-colors ${
-                droneMode ? 'bg-ink text-canvas' : 'text-ink-2 hover:bg-surface-2'
+              key={mode}
+              onClick={() => changeViewMode(mode)}
+              title={
+                mode === '2d'
+                  ? 'Flat top-down map'
+                  : mode === '3d'
+                  ? 'Tilted city view with buildings'
+                  : 'Chase camera following the selected van'
+              }
+              className={`h-7 px-2.5 text-[11px] font-semibold rounded-[2px] flex items-center space-x-1.5 transition-colors ${
+                viewMode === mode ? 'bg-ink text-canvas' : 'text-ink-2 hover:text-ink'
               }`}
             >
-              <Crosshair className="w-3.5 h-3.5" />
-              <span>Drone View</span>
+              {mode === '2d' && <Layers className="w-3.5 h-3.5" />}
+              {mode === '3d' && <Box className="w-3.5 h-3.5" />}
+              {mode === 'drone' && <Crosshair className="w-3.5 h-3.5" />}
+              <span>{VIEW_LABELS[mode]}</span>
             </button>
+          ))}
+        </div>
 
-            <button
-              onClick={handleResetToFleetView}
-              className="h-7 px-3 text-[11px] font-semibold rounded-[3px] bg-ink text-canvas hover:opacity-90 flex items-center space-x-1.5 transition-opacity"
-            >
-              <Users className="w-3.5 h-3.5" />
-              <span>Show All Vans</span>
-            </button>
-          </>
+        {selectedAssetId && (
+          <button
+            onClick={handleResetToFleetView}
+            className="h-7 px-3 text-[11px] font-semibold rounded-[3px] bg-ink text-canvas hover:opacity-90 flex items-center space-x-1.5 transition-opacity"
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span>Show All Vans</span>
+          </button>
         )}
       </div>
 
-      {/* Route legend */}
+      {/* Route legend (hidden on small screens to leave room for the map) */}
       {selectedAssetId && polylines && (
-        <div className="absolute bottom-4 left-4 bg-surface border border-line rounded p-2.5 text-[11px] space-y-1.5 select-none z-10">
+        <div className="absolute bottom-4 left-4 hidden sm:block bg-surface border border-line rounded p-2.5 text-[11px] space-y-1.5 select-none z-10">
           <div className="font-semibold text-ink text-[10px] uppercase tracking-[0.08em] mb-1">
             Trip Route Guide
           </div>
