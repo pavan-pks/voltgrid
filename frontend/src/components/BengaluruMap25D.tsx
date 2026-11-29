@@ -3,7 +3,7 @@ import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import * as THREE from 'three';
 import { Box, Crosshair, Layers, Users } from 'lucide-react';
-import { EVTelemetry, ChargingHub, RoutePolylines } from '../types/telemetry';
+import { EVTelemetry, ChargingHub, DeliverySpot, RoutePolylines } from '../types/telemetry';
 import { sanitizeLatLng, toMaplibreLine } from '../lib/geo';
 import { Theme } from '../lib/theme';
 
@@ -29,6 +29,7 @@ const VIEW_LABELS: Record<ViewMode, string> = {
 interface BengaluruMap25DProps {
   fleet: Record<string, EVTelemetry>;
   hubs: ChargingHub[];
+  destinations?: DeliverySpot[];
   selectedAssetId: string | null;
   polylines: RoutePolylines | null;
   previewPolylines: Record<string, RoutePolylines>;
@@ -276,6 +277,7 @@ function createChargingStationHTML(hubId: string, name: string, ports: number, p
 export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
   fleet,
   hubs,
+  destinations = [],
   selectedAssetId,
   polylines,
   previewPolylines,
@@ -292,6 +294,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
   const fleetRef = useRef<Record<string, EVTelemetry>>(fleet);
   const vehicleLabelsRef = useRef<Record<string, maplibregl.Marker>>({});
   const hubMarkersRef = useRef<Record<string, maplibregl.Marker>>({});
+  const deliverySpotMarkersRef = useRef<Record<string, maplibregl.Marker>>({});
   const destDockMarkerRef = useRef<maplibregl.Marker | null>(null);
   const animStatesRef = useRef<Record<string, AnimatedVehicleState>>({});
   const vanPrevPosRef = useRef<Record<string, { lat: number; lon: number }>>({});
@@ -527,7 +530,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
                 overlayScene!.add(mesh);
               }
               const hp = mapRef.current!.project([hub.longitude, hub.latitude]);
-              const hs = pixelScale * 0.72;
+              const hs = Math.max(0.85, Math.min(1.15, pixelScale * 0.72));
               mesh.position.set(hp.x, -hp.y, 0);
               mesh.scale.set(hs, hs, hs);
               mesh.rotation.x = -pitchRad;
@@ -537,7 +540,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
             const dest = destLngLatRef.current;
             if (dest) {
               const dp = mapRef.current!.project(dest);
-              const ds = pixelScale * 1.15;
+              const ds = Math.max(0.95, Math.min(1.25, pixelScale * 1.15));
               dockMesh.visible = true;
               dockMesh.position.set(dp.x, -dp.y, 0);
               dockMesh.scale.set(ds, ds, ds);
@@ -570,7 +573,10 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
     };
 
     map.on('click', (e) => {
-      onSelectRef.current(hitTestVan(e.point.x, e.point.y));
+      const hit = hitTestVan(e.point.x, e.point.y);
+      if (hit) {
+        onSelectRef.current(hit);
+      }
     });
 
     map.on('mousemove', (e) => {
@@ -740,6 +746,34 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
       hubMarkersRef.current[hub.hub_id] = marker;
     });
   }, [hubs]);
+
+  // Permanent Delivery Spot Pins (always visible)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || destinations.length === 0) return;
+
+    destinations.forEach((spot) => {
+      if (deliverySpotMarkersRef.current[spot.name]) return;
+      const pos = sanitizeLatLng(spot.latitude, spot.longitude);
+      if (!pos) return;
+
+      const el = document.createElement('div');
+      el.className = 'delivery-spot-marker select-none';
+      el.style.pointerEvents = 'none';
+      el.innerHTML = `
+        <div style="display:flex;align-items:center;gap:4px;padding:2px 6px;border-radius:3px;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink-2);font-family:'JetBrains Mono',monospace;font-size:9px;font-weight:600;white-space:nowrap;">
+          <span style="display:inline-flex;align-items:center;justify-content:center;width:12px;height:12px;border-radius:2px;background:var(--surface-2);color:var(--ink);font-size:8px;">D</span>
+          <span>${spot.name}</span>
+        </div>
+      `;
+
+      const marker = new maplibregl.Marker({ element: el, anchor: 'bottom' })
+        .setLngLat([pos[1], pos[0]])
+        .addTo(map);
+
+      deliverySpotMarkersRef.current[spot.name] = marker;
+    });
+  }, [destinations]);
 
   // Update Vehicle Animation Targets & Upright Clickable Label Badges
   useEffect(() => {

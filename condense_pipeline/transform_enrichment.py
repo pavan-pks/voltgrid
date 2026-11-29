@@ -164,9 +164,13 @@ def normalize_ev_payload(raw: Any) -> dict[str, Any] | None:
         return None
 
     is_charging = bool(charging.get("is_charging", False))
+    is_rerouting = bool(charging.get("is_rerouting", False))
     charging_station_id = charging.get("charging_station_id")
     if charging_station_id is not None and not isinstance(charging_station_id, str):
         charging_station_id = str(charging_station_id)
+    target_hub_id = charging.get("target_hub_id")
+    if target_hub_id is not None and not isinstance(target_hub_id, str):
+        target_hub_id = str(target_hub_id)
     charging_power_kw = _as_finite_float(charging.get("charging_power_kw"))
     if charging_power_kw is None or charging_power_kw < 0.0:
         charging_power_kw = 0.0
@@ -183,6 +187,43 @@ def normalize_ev_payload(raw: Any) -> dict[str, Any] | None:
     if not isinstance(vehicle_model, str) or not vehicle_model.strip():
         vehicle_model = "Tata Nexon EV"
 
+    trip_hub_id = charging.get("trip_hub_id")
+    if trip_hub_id is not None and not isinstance(trip_hub_id, str):
+        trip_hub_id = str(trip_hub_id)
+    mission_count = _as_finite_float(location.get("mission_count"))
+    dest_lat = _as_finite_float(location.get("dest_lat"))
+    dest_lon = _as_finite_float(location.get("dest_lon"))
+
+    normalized_charging: dict[str, Any] = {
+        "is_charging": is_charging,
+        "charging_station_id": charging_station_id,
+        "charging_power_kw": round(charging_power_kw, 2),
+        "target_soc_pct": target_soc_pct,
+        "thermal_gated": thermal_gated,
+    }
+    if is_rerouting:
+        normalized_charging["is_rerouting"] = True
+    if target_hub_id is not None:
+        normalized_charging["target_hub_id"] = target_hub_id
+    if trip_hub_id is not None:
+        normalized_charging["trip_hub_id"] = trip_hub_id
+
+    normalized_location: dict[str, Any] = {
+        "latitude": round(latitude, 6),
+        "longitude": round(longitude, 6),
+        "speed_kmh": round(speed_kmh, 2),
+        "heading_deg": round(heading_deg % 360.0, 1),
+        "remaining_route_km": round(remaining_route_km, 2),
+    }
+    if mission_count is not None:
+        normalized_location["mission_count"] = int(mission_count)
+    if dest_lat is not None and dest_lon is not None:
+        normalized_location["dest_lat"] = round(dest_lat, 6)
+        normalized_location["dest_lon"] = round(dest_lon, 6)
+    dest_name = location.get("dest_name")
+    if isinstance(dest_name, str) and dest_name.strip():
+        normalized_location["dest_name"] = dest_name.strip()
+
     return {
         "schema_version": str(raw.get("schema_version", "1.0")),
         "event_type": "ev_battery_telemetry",
@@ -198,24 +239,12 @@ def normalize_ev_payload(raw: Any) -> dict[str, Any] | None:
             "battery_temp_avg_c": round(temp_avg_c, 2),
             "battery_temp_max_c": round(temp_max_c, 2),
         },
-        "charging": {
-            "is_charging": is_charging,
-            "charging_station_id": charging_station_id,
-            "charging_power_kw": round(charging_power_kw, 2),
-            "target_soc_pct": target_soc_pct,
-            "thermal_gated": thermal_gated,
-        },
+        "charging": normalized_charging,
         "cooling": {
             "battery_coolant_inlet_temp_c": round(inlet_c, 2),
             "battery_coolant_outlet_temp_c": round(outlet_c, 2),
         },
-        "location": {
-            "latitude": round(latitude, 6),
-            "longitude": round(longitude, 6),
-            "speed_kmh": round(speed_kmh, 2),
-            "heading_deg": round(heading_deg % 360.0, 1),
-            "remaining_route_km": round(remaining_route_km, 2),
-        },
+        "location": normalized_location,
     }
 
 
@@ -385,7 +414,7 @@ class EnrichmentPipeline:
 
         fleet_state = classify_fleet_state(
             is_charging=charging["is_charging"],
-            is_rerouting=asset_id in self.rerouting_assets,
+            is_rerouting=(asset_id in self.rerouting_assets) or bool(charging.get("is_rerouting", False)),
             temp_avg_c=battery["battery_temp_avg_c"],
             temp_max_c=battery["battery_temp_max_c"],
             coolant_delta_c=coolant_delta_c,

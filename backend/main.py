@@ -155,13 +155,27 @@ def get_vehicle_detail(asset_id: str, hub_id: Optional[str] = None) -> Dict[str,
 
     # Prefer the vehicle's live route (demo/self-hosted simulator): the map then
     # follows the actual mission / detour / post-charge continuation path.
+    # In Kafka mode (separate simulator process), fall back to location.dest_lat/lon
+    # if the van has chained to a new destination beyond profile.waypoints[-1].
     live_route = get_live_route(asset_id)
     if live_route is not None:
         remaining_wps = list(live_route.waypoints)
         corridor_dest = live_route.dest or (remaining_wps[-1] if remaining_wps else None)
     else:
-        remaining_wps = list(profile.waypoints)
-        corridor_dest = profile.waypoints[-1] if profile.waypoints else None
+        dest_lat = loc.get("dest_lat")
+        dest_lon = loc.get("dest_lon")
+        profile_end = profile.waypoints[-1] if profile.waypoints else None
+        if (
+            dest_lat is not None
+            and dest_lon is not None
+            and profile_end is not None
+            and (abs(float(dest_lat) - profile_end[0]) > 1e-3 or abs(float(dest_lon) - profile_end[1]) > 1e-3)
+        ):
+            corridor_dest = (float(dest_lat), float(dest_lon))
+            remaining_wps = get_osrm_street_route(curr_lat, curr_lon, corridor_dest[0], corridor_dest[1])
+        else:
+            remaining_wps = list(profile.waypoints)
+            corridor_dest = profile_end
 
     soc = float(telemetry.get("battery", {}).get("state_of_charge_pct", 25.0))
     soh = float(telemetry.get("battery", {}).get("state_of_health_pct", 95.0))
@@ -226,6 +240,7 @@ def get_vehicle_detail(asset_id: str, hub_id: Optional[str] = None) -> Dict[str,
     active_hub_id = (
         (live_route.target_hub_id if live_route else None)
         or telemetry.get("charging", {}).get("charging_station_id")
+        or telemetry.get("charging", {}).get("target_hub_id")
     )
 
     if hub_id:
@@ -249,11 +264,13 @@ def get_vehicle_detail(asset_id: str, hub_id: Optional[str] = None) -> Dict[str,
 
     if is_charging_leg and not hub_id:
         # The charging leg is drawn from the route the vehicle is ACTUALLY
-        # following (its live waypoints), not from a fresh origin-based solve —
-        # a re-solved path wobbles as the van moves and can diverge from the
-        # driven detour. Only fall back to the OSRM solve when no live slice exists.
-        driven_path = polylines["reachable"]["coordinates"] + polylines["shortfall"]["coordinates"]
-        detour_path = driven_path if len(driven_path) >= 2 else polylines["detour"]["coordinates"]
+        # following when live_route is available, or from the OSRM detour in
+        # Kafka mode (where live_route is None).
+        if live_route is not None:
+            driven_path = polylines["reachable"]["coordinates"] + polylines["shortfall"]["coordinates"]
+            detour_path = driven_path if len(driven_path) >= 2 else polylines["detour"]["coordinates"]
+        else:
+            detour_path = polylines["detour"]["coordinates"]
 
         # The green "after charging -> delivery dock" leg is always shown while
         # headed to a charger. build_split_polylines cannot produce it here: on a
@@ -301,9 +318,16 @@ def get_vehicle_detail(asset_id: str, hub_id: Optional[str] = None) -> Dict[str,
                 "continuation": {"color": "#16A34A", "coordinates": cont_coords},
             }
 
+    dest_name = loc.get("dest_name")
+    corridor_label = (
+        f"Chained delivery → {dest_name}"
+        if isinstance(dest_name, str) and dest_name.strip()
+        else profile.corridor_name
+    )
+
     return {
         "asset_id": asset_id,
-        "corridor_name": profile.corridor_name,
+        "corridor_name": corridor_label,
         "telemetry": telemetry,
         "scored_hubs": scored_hubs,
         "target_hub_id": recommended_hub["hub_id"] if recommended_hub else active_hub_id,
@@ -314,7 +338,11 @@ def get_vehicle_detail(asset_id: str, hub_id: Optional[str] = None) -> Dict[str,
 
 @app.get("/api/hubs")
 def get_hubs() -> Dict[str, Any]:
-    """Return all Bengaluru DC fast-charging hubs."""
+    """Return all Bengaluru DC fast-charging hubs and fixed delivery spots."""
+    try:
+        from simulator.routes_blr import DELIVERY_DESTINATIONS
+    except Exception:
+        DELIVERY_DESTINATIONS = ()
     return {
         "count": len(CHARGING_HUBS),
         "hubs": [
@@ -328,6 +356,14 @@ def get_hubs() -> Dict[str, Any]:
                 "pricing_inr_kwh": h.pricing_inr_kwh,
             }
             for h in CHARGING_HUBS
+        ],
+        "destinations": [
+            {
+                "name": name,
+                "latitude": float(lat),
+                "longitude": float(lon),
+            }
+            for name, (lat, lon) in DELIVERY_DESTINATIONS
         ],
     }
 

@@ -9,6 +9,7 @@ import {
   EVTelemetry,
   AlertEvent,
   ChargingHub,
+  DeliverySpot,
   VehicleDetailResponse,
   RoutePolylines,
 } from './types/telemetry';
@@ -23,10 +24,36 @@ const getViewFromHash = (): AppView => {
 const isAtRiskState = (state?: string): boolean =>
   !!state && (state.startsWith('CRITICAL') || state === 'WATCH' || state === 'REROUTING');
 
+function playDeliveryChime(): void {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const notes = [523.25, 659.25]; // C5 -> E5
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.11);
+      gain.gain.setValueAtTime(0.06, now + idx * 0.11);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.11 + 0.22);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.11);
+      osc.stop(now + idx * 0.11 + 0.24);
+    });
+    window.setTimeout(() => void ctx.close(), 600);
+  } catch {
+    // Ignore autoplay-blocked audio errors
+  }
+}
+
 export const App: React.FC = () => {
   const [fleet, setFleet] = useState<Record<string, EVTelemetry>>({});
   const [alerts, setAlerts] = useState<AlertEvent[]>([]);
   const [hubs, setHubs] = useState<ChargingHub[]>([]);
+  const [destinations, setDestinations] = useState<DeliverySpot[]>([]);
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
   const [selectedDetail, setSelectedDetail] = useState<VehicleDetailResponse | null>(null);
   const [wsConnected, setWsConnected] = useState<boolean>(false);
@@ -77,6 +104,7 @@ export const App: React.FC = () => {
       .then((res) => res.json())
       .then((data) => {
         if (data.hubs) setHubs(data.hubs);
+        if (data.destinations) setDestinations(data.destinations);
       })
       .catch((err) => console.error('Failed to fetch hubs:', err));
 
@@ -233,6 +261,9 @@ export const App: React.FC = () => {
             const missionChanged =
               prevMission !== undefined && nextMission !== undefined && prevMission !== nextMission;
             prevMissionCountRef.current[assetId] = nextMission;
+            if (missionChanged) {
+              playDeliveryChime();
+            }
 
             setFleet((prev) => ({
               ...prev,
@@ -414,6 +445,7 @@ export const App: React.FC = () => {
           <BengaluruMap25D
             fleet={fleet}
             hubs={hubs}
+            destinations={destinations}
             selectedAssetId={selectedAssetId}
             polylines={currentPolylines}
             previewPolylines={routePreviews}

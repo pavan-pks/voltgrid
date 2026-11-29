@@ -114,6 +114,7 @@ class VehicleSimState:
     # Charging state fields
     is_charging: bool = False
     target_hub_id: str | None = None
+    trip_hub_id: str | None = None
     charging_power_kw: float = 0.0
     target_soc_pct: float = 80.0
     charging_ticks: int = 0
@@ -124,7 +125,9 @@ class VehicleSimState:
     # delivery spot with a fresh destination instead of respawning at the start.
     mission_count: int = 0
     mission_complete: bool = False
+    delivery_pause_ticks: int = 0
     current_dest: Waypoint = field(init=False)
+    current_dest_name: str = ""
     extra_remaining_km: float = field(init=False)
     _mission_rng: random.Random = field(init=False, repr=False)
 
@@ -148,13 +151,16 @@ class VehicleSimState:
         self.temp_max_c = round(self.profile.initial_temp_c + 1.5, 2)
         self.is_charging = False
         self.target_hub_id = None
+        self.trip_hub_id = None
         self.charging_power_kw = 0.0
         self.charging_ticks = 0
         self.thermal_gated = False
 
         self.mission_count = 0
         self.mission_complete = False
+        self.delivery_pause_ticks = 0
         self.current_dest = self.profile.waypoints[-1]
+        self.current_dest_name = ""
         self.extra_remaining_km = self.profile.extra_remaining_km
 
         if self.profile.scenario == "thermal_stress":
@@ -206,25 +212,12 @@ class VehicleSimState:
         )
         self.current_heading = detour_heading
         self.target_hub_id = hub.hub_id
+        self.trip_hub_id = hub.hub_id
         self.mode = "REROUTING"
 
-        # Health-aware charge target: only as much as finishing the mission
-        # needs plus reserve and post-delivery escape margin — never past the
-        # 80% taper cap. Less time at high power = faster turnaround, less wear.
-        try:
-            from backend.charger_router import nearest_hub_distance_km
-
-            wh_per_km = 145.0 * self.profile.wh_per_km_factor
-            usable_kwh = max(self.profile.battery_capacity_kwh * (self.soh_pct / 100.0), 1.0)
-            dest_lat, dest_lon = self.current_dest
-            mission_km = haversine_km(hub.latitude, hub.longitude, dest_lat, dest_lon) * 1.25
-            escape_km = nearest_hub_distance_km(dest_lat, dest_lon)
-            need_pct = (
-                ((mission_km + escape_km) * wh_per_km) / 1000.0 / usable_kwh * 100.0 * DRAIN_ACCEL
-            )
-            self.target_soc_pct = min(80.0, max(self.soc_pct + 8.0, need_pct + 15.0))
-        except Exception:
-            self.target_soc_pct = 80.0
+        # Prioritize charging to the 80% DC fast-charge sweet spot whenever a
+        # van stops at a hub so it has full margin for chained deliveries.
+        self.target_soc_pct = 80.0
         return True
 
     def start_next_mission(self) -> None:
@@ -271,8 +264,10 @@ class VehicleSimState:
             waypoints.insert(0, start)
 
         self.current_dest = next_dest
+        self.current_dest_name = dest_name
         self.extra_remaining_km = 0.0
         self.mission_complete = False
+        self.trip_hub_id = None
 
         # Pre-job feasibility check: ensure we can finish the new job above 15% + escape buffer.
         # Projections use DRAIN_ACCEL so they match the pack's actual drain rate.
@@ -288,7 +283,7 @@ class VehicleSimState:
 
             escape_km = nearest_hub_distance_km(dest_lat, dest_lon)
             escape_soc = ((escape_km * wh_per_km) / 1000.0 / usable_kwh) * 100.0 * DRAIN_ACCEL
-            if (proj_arr_soc < 15.0 or (proj_arr_soc - escape_soc) < 8.0) and _autopilot_enabled():
+            if (self.soc_pct < 35.0 or proj_arr_soc < 22.0 or (proj_arr_soc - escape_soc) < 12.0) and _autopilot_enabled():
                 effective_range = (usable_kwh * (self.soc_pct / 100.0) * 1000.0) / max(wh_per_km, 60.0)
                 scored = score_hubs_for_vehicle(
                     self.current_lat,
@@ -299,8 +294,10 @@ class VehicleSimState:
                     wh_per_km=wh_per_km,
                     corridor_dest=self.current_dest,
                     battery_capacity_kwh=self.profile.battery_capacity_kwh,
+                    drain_scale=DRAIN_ACCEL,
                 )
-                if scored and self.reroute_to_hub(scored[0]["hub_id"]):
+                best_hub = next((h for h in scored if h.get("is_reachable")), scored[0] if scored else None)
+                if best_hub and self.reroute_to_hub(best_hub["hub_id"]):
                     logger.info(
                         "[%s] Pre-job charge needed before %s (proj arrival %.1f%%). Routing to %s.",
                         self.profile.asset_id,
@@ -324,6 +321,7 @@ class VehicleSimState:
         )
         self.current_heading = next_heading
         self.mode = "DRIVING"
+        self.delivery_pause_ticks = 2
         logger.info(
             "[%s] Delivery complete (drop #%d). New mission from delivery spot -> %s",
             self.profile.asset_id,
@@ -440,10 +438,14 @@ class VehicleSimState:
             speed_wave = math.sin(self.tick_count * 0.25 + _stable_asset_phase(self.profile.asset_id))
             speed_kmh = round(max(14.0, self.profile.base_speed_kmh + 4.5 * speed_wave), 2)
 
-            # Calm 8x pacing keeps 1-second interpolation tightly aligned with street curves
-            distance_km = (speed_kmh / 3600.0) * dt_sec * 8.0
-
-            self._advance_route(distance_km)
+            if self.delivery_pause_ticks > 0 and self.mode == "DRIVING":
+                self.delivery_pause_ticks -= 1
+                speed_kmh = 0.0
+                distance_km = 0.0
+            else:
+                # Calm 8x pacing keeps 1-second interpolation tightly aligned with street curves
+                distance_km = (speed_kmh / 3600.0) * dt_sec * 8.0
+                self._advance_route(distance_km)
 
             lat, lon, heading, corridor_rem_km = interpolate_along_route(
                 self.current_waypoints,
@@ -461,7 +463,31 @@ class VehicleSimState:
             wh_per_km = 145.0 * self.profile.wh_per_km_factor
             energy_used_kwh = (wh_per_km * distance_km) / 1000.0
             soc_delta_pct = (energy_used_kwh / max(usable_capacity_kwh, 1.0)) * 100.0 * DRAIN_ACCEL
-            self.soc_pct = max(3.0, self.soc_pct - soc_delta_pct)
+            self.soc_pct = max(0.0, self.soc_pct - soc_delta_pct)
+
+            # Hard safety guard: prioritize charging before battery gets low;
+            # immediately dispatch to the best charging hub at <= 25% SoC.
+            if self.mode in ("DRIVING", "RESUMED") and self.soc_pct <= 25.0 and _autopilot_enabled():
+                try:
+                    from backend.charger_router import score_hubs_for_vehicle
+
+                    eff_range = (usable_capacity_kwh * (self.soc_pct / 100.0) * 1000.0) / max(wh_per_km, 60.0)
+                    scored = score_hubs_for_vehicle(
+                        self.current_lat,
+                        self.current_lon,
+                        eff_range,
+                        current_soc_pct=self.soc_pct,
+                        current_soh_pct=self.soh_pct,
+                        wh_per_km=wh_per_km,
+                        corridor_dest=self.current_dest,
+                        battery_capacity_kwh=self.profile.battery_capacity_kwh,
+                        drain_scale=DRAIN_ACCEL,
+                    )
+                    best_hub = next((h for h in scored if h.get("is_reachable")), scored[0] if scored else None)
+                    if best_hub:
+                        self.reroute_to_hub(best_hub["hub_id"])
+                except Exception:
+                    pass
 
             battery_voltage = round(305.0 + (self.soc_pct / 100.0) * 45.0, 2)
             power_kw = (wh_per_km * speed_kmh) / 1000.0
@@ -473,13 +499,16 @@ class VehicleSimState:
                 dist_to_hub_km = haversine_km(self.current_lat, self.current_lon, hub.latitude, hub.longitude) if hub else 0.0
                 remaining_route_km = round(dist_to_hub_km, 2)
 
-                if dist_to_hub_km <= 0.15 or (self.segment_idx >= len(self.segment_lengths) - 1 and self.segment_progress_km >= self.segment_lengths[-1] - 0.05):
+                if dist_to_hub_km <= 0.04 or (self.segment_idx >= len(self.segment_lengths) - 1 and self.segment_progress_km >= self.segment_lengths[-1] - 0.01):
                     logger.info(
                         "[%s] Arrived at %s (%s). Connecting DC fast charger...",
                         self.profile.asset_id,
                         hub.hub_id if hub else "HUB",
                         hub.name if hub else "",
                     )
+                    if hub is not None:
+                        self.current_lat = hub.latitude
+                        self.current_lon = hub.longitude
                     self.mode = "CHARGING"
                     self.charging_ticks = 0
             else:
@@ -524,7 +553,10 @@ class VehicleSimState:
             },
             "charging": {
                 "is_charging": self.is_charging,
+                "is_rerouting": self.mode == "REROUTING",
                 "charging_station_id": self.target_hub_id if self.is_charging else None,
+                "target_hub_id": self.target_hub_id if self.mode in ("REROUTING", "CHARGING") else None,
+                "trip_hub_id": self.trip_hub_id,
                 "charging_power_kw": round(self.charging_power_kw, 2),
                 "target_soc_pct": round(self.target_soc_pct, 1),
                 "thermal_gated": bool(self.thermal_gated and self.is_charging),
@@ -540,6 +572,9 @@ class VehicleSimState:
                 "heading_deg": self.current_heading,
                 "remaining_route_km": remaining_route_km,
                 "mission_count": self.mission_count,
+                "dest_lat": round(self.current_dest[0], 6),
+                "dest_lon": round(self.current_dest[1], 6),
+                **({"dest_name": self.current_dest_name} if self.current_dest_name else {}),
             },
         }
 

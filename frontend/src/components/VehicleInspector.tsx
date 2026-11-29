@@ -88,8 +88,11 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
   const journeyLegLabel = (km: number) => `${km.toFixed(1)} km · ${journeyDriveMin(km)} min`;
   const detourKm = pathLengthKm(detail?.polylines?.detour?.coordinates);
   const contKm = pathLengthKm(detail?.polylines?.continuation?.coordinates);
+  const tripHubId = live?.charging?.trip_hub_id ?? null;
+  const isResumedWithHub = !isReroutingState && !isCharging && !!tripHubId;
   const effectiveHubId =
-    (isReroutingState || isCharging ? detail?.target_hub_id : null) || activeHubId;
+    (isReroutingState || isCharging ? detail?.target_hub_id || tripHubId : tripHubId) ||
+    activeHubId;
   const journeyHub = effectiveHubId ? hubs.find((h) => h.hub_id === effectiveHubId) : topHub;
   const hasChargeBranch = (detourKm > 0 || isReroutingState || isCharging) && !!journeyHub;
   const queueMin = journeyHub?.queue_wait_min ?? 0;
@@ -343,7 +346,7 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
                   <div className="vg-scan-bar h-3 w-2/3" />
                   <div className="vg-scan-bar h-3 w-1/2" />
                 </div>
-              ) : detail?.journey && !isReroutingState && !isCharging ? (
+              ) : detail?.journey && !isReroutingState && !isCharging && !isResumedWithHub ? (
                 (() => {
                   const journey = detail.journey;
                   const socNow = telemetry?.battery?.state_of_charge_pct ?? 0;
@@ -433,6 +436,27 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
                 })()
               ) : (
                 <>
+                  {isResumedWithHub && journeyHub ? (
+                    <>
+                      {/* Completed charging stop from earlier in this trip */}
+                      <div className="flex items-center gap-2.5">
+                        <span className="w-2.5 h-2.5 rounded-full border-2 border-ok bg-ok shrink-0" />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[12px] font-semibold text-ink truncate">
+                            {journeyHub.name}
+                          </div>
+                          <div className="text-[10px] text-ok">Charged · stop complete</div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2.5 h-5">
+                        <span className="w-2.5 flex justify-center self-stretch shrink-0">
+                          <span className="w-px h-full bg-line" />
+                        </span>
+                        <span className="font-mono text-[10px] text-ink-3">Resumed delivery leg</span>
+                      </div>
+                    </>
+                  ) : null}
+
                   {/* Stage: current position */}
                   <div className="flex items-center gap-2.5">
                     <span className="w-2.5 h-2.5 rounded-full border-2 border-ink bg-surface shrink-0" />
@@ -457,7 +481,7 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
                     const arrDockSoc = Math.max(
                       0,
                       (hasChargeBranch ? targetChargeSoc : soc) -
-                        legDrainPct(hasChargeBranch ? contKm : remainingRoute),
+                      legDrainPct(hasChargeBranch ? contKm : remainingRoute),
                     );
                     return (
                       <>
@@ -521,6 +545,20 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
                     </div>
                   </div>
                 </>
+              )}
+              {!hasChargeBranch && !isResumedWithHub && topHub && (
+                <div className="mt-3 pt-2.5 border-t border-line flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[10px] uppercase tracking-[0.08em] text-ink-3">
+                      Nearest charging hub
+                    </div>
+                    <div className="text-[11px] font-medium text-ink truncate">{topHub.name}</div>
+                  </div>
+                  <div className="text-right font-mono text-[10px] tabular-nums text-ink-2 shrink-0">
+                    <div>{topHub.distance_km?.toFixed(1)} km</div>
+                    <div className="text-ink-3">Arrive {topHub.arr_soc_pct?.toFixed(0) ?? '—'}%</div>
+                  </div>
+                </div>
               )}
             </div>
           </div>
