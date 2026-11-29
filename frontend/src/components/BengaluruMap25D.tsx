@@ -1084,6 +1084,10 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
     if (detourCoords.length < 2) {
       setLayerData('route-detour', layerFeatures('detour'));
       lastDetourKeyRef.current = '';
+      if (detourAnimFrameRef.current) {
+        cancelAnimationFrame(detourAnimFrameRef.current);
+        detourAnimFrameRef.current = null;
+      }
       if (contCoords.length >= 2) {
         startBranchFlow();
       } else {
@@ -1095,7 +1099,14 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
     // The charging branch flows (marching ants) while it is on screen.
     startBranchFlow();
 
-    const currentDetourKey = `${selectedAssetId}:${detourCoords.length}:${detourCoords[0][0]}:${detourCoords[detourCoords.length - 1][0]}`;
+    // Key the growth animation strictly by the charging hub endpoint, NOT the
+    // vehicle's moving coordinate. This prevents the animation from restarting
+    // every second as the vehicle drives along the detour.
+    const detourEnd = detourCoords[detourCoords.length - 1];
+    const currentDetourKey = detourEnd
+      ? `${selectedAssetId}:${detourEnd[0].toFixed(4)},${detourEnd[1].toFixed(4)}`
+      : `${selectedAssetId}:active`;
+
     if (currentDetourKey !== lastDetourKeyRef.current) {
       lastDetourKeyRef.current = currentDetourKey;
       if (detourAnimFrameRef.current) cancelAnimationFrame(detourAnimFrameRef.current);
@@ -1139,10 +1150,16 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
 
         if (progress < 1.0) {
           detourAnimFrameRef.current = requestAnimationFrame(animatePathGrowth);
+        } else {
+          detourAnimFrameRef.current = null;
         }
       };
 
       detourAnimFrameRef.current = requestAnimationFrame(animatePathGrowth);
+    } else if (!detourAnimFrameRef.current) {
+      // While driving along an existing detour, simply update the line coordinates
+      // directly so the road path trims smoothly behind the vehicle without animation restarting.
+      setLayerData('route-detour', layerFeatures('detour'));
     }
   }, [selectedAssetId, polylines, previewPolylines]);
 

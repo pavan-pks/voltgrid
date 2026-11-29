@@ -254,25 +254,42 @@ def build_split_polylines(
     #    falling back to OSRM if off-route.
     main_street_path: List[Waypoint] = []
     if len(remaining_corridor_waypoints) >= 2:
-        nearest_idx = min(
-            range(len(remaining_corridor_waypoints)),
-            key=lambda i: haversine_km(
-                current_lat,
-                current_lon,
-                remaining_corridor_waypoints[i][0],
-                remaining_corridor_waypoints[i][1],
-            ),
-        )
-        nearest_dist = haversine_km(
+        # If waypoints are already forward-sliced starting at or near the vehicle (< 45m),
+        # keep them directly without re-slicing to avoid dropping forward waypoints.
+        d_first = haversine_km(
             current_lat,
             current_lon,
-            remaining_corridor_waypoints[nearest_idx][0],
-            remaining_corridor_waypoints[nearest_idx][1],
+            remaining_corridor_waypoints[0][0],
+            remaining_corridor_waypoints[0][1],
         )
-        if nearest_dist <= 0.6:
-            main_street_path = [(current_lat, current_lon)] + list(
-                remaining_corridor_waypoints[nearest_idx + 1 :]
-            )
+        if d_first <= 0.045:
+            main_street_path = [(current_lat, current_lon)] + list(remaining_corridor_waypoints[1:])
+        else:
+            # Find the line segment (P_i, P_{i+1}) the vehicle is currently on using vector projection.
+            # This ensures the waypoint ahead of the vehicle (P_{i+1}) is NEVER dropped before reaching it!
+            best_seg_idx = -1
+            best_dist = float("inf")
+            for i in range(len(remaining_corridor_waypoints) - 1):
+                p1 = remaining_corridor_waypoints[i]
+                p2 = remaining_corridor_waypoints[i + 1]
+                dx = p2[0] - p1[0]
+                dy = p2[1] - p1[1]
+                denom = dx * dx + dy * dy
+                if denom > 1e-12:
+                    t = max(0.0, min(1.0, ((current_lat - p1[0]) * dx + (current_lon - p1[1]) * dy) / denom))
+                    proj_lat = p1[0] + t * dx
+                    proj_lon = p1[1] + t * dy
+                else:
+                    proj_lat, proj_lon = p1[0], p1[1]
+                dist = haversine_km(current_lat, current_lon, proj_lat, proj_lon)
+                if dist < best_dist:
+                    best_dist = dist
+                    best_seg_idx = i
+
+            if best_dist <= 0.6 and best_seg_idx >= 0:
+                main_street_path = [(current_lat, current_lon)] + list(
+                    remaining_corridor_waypoints[best_seg_idx + 1 :]
+                )
 
     if len(main_street_path) < 2:
         main_street_path = get_osrm_street_route(current_lat, current_lon, dest_lat, dest_lon)
