@@ -18,6 +18,7 @@ load_dotenv(_PROJECT_ROOT / ".env", override=False)
 
 from confluent_kafka import Consumer, KafkaError, KafkaException
 
+from backend.mapmatch import mapmatch_record
 from backend.ws_manager import ws_manager
 from condense_pipeline.alert_rules import evaluate_alerts
 from voltgrid_common import (
@@ -155,6 +156,7 @@ def _consume_loop() -> None:
                 continue
 
             record = json.loads(raw_val.decode("utf-8"))
+            record = mapmatch_record(record)  # snap raw fixes onto streets
             asset_id = str(record.get("asset_id", "UNKNOWN")).strip()
 
             if topic == KAFKA_ENRICHED_TOPIC:
