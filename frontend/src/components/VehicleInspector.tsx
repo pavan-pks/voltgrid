@@ -124,7 +124,7 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
     if (isCharging) {
       return {
         dotClass: 'bg-ok',
-        text: 'Charging at hub. Resumes the route automatically at 80%.',
+        text: 'Charging at hub. Resumes the route automatically once its charge target is reached.',
       };
     }
     if (isReroutingState) {
@@ -142,9 +142,9 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
   return (
     <aside className="w-full sm:w-[340px] bg-surface border-l border-line flex flex-col h-full shrink-0 select-none overflow-hidden z-20">
       {/* Header */}
-      <div className="h-12 px-4 border-b border-line flex items-center justify-between shrink-0">
+      <div className="h-14 px-4 border-b border-line flex items-center justify-between shrink-0">
         <div className="min-w-0">
-          <div className="font-mono font-semibold text-[13px] text-ink">{assetId}</div>
+          <div className="font-mono font-bold text-[14px] tracking-tight text-ink">{assetId}</div>
           <div className="text-[11px] text-ink-3 truncate">
             {detail?.corridor_name || 'Bengaluru corridor'}
           </div>
@@ -152,7 +152,7 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
         <button
           onClick={onClose}
           title="Close inspector"
-          className="w-7 h-7 rounded border border-line bg-surface hover:bg-surface-2 text-ink-3 hover:text-ink flex items-center justify-center shrink-0"
+          className="w-8 h-8 rounded-lg border border-line bg-surface hover:bg-surface-2 text-ink-3 hover:text-ink flex items-center justify-center shrink-0 transition-colors"
         >
           <X className="w-4 h-4" />
         </button>
@@ -165,7 +165,7 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
       </div>
 
       {/* Tab bar */}
-      <div className="grid grid-cols-3 border-b border-line shrink-0 bg-surface-2" role="tablist">
+      <div className="grid grid-cols-3 border-b border-line shrink-0" role="tablist">
         {(
           [
             ['dispatch', 'Dispatch'],
@@ -181,9 +181,9 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
               role="tab"
               aria-selected={active}
               onClick={() => setActiveTab(tabKey)}
-              className={`h-9 text-[11px] font-semibold uppercase tracking-[0.08em] border-b-2 transition-colors ${active
-                ? 'border-ink text-ink bg-surface'
-                : 'border-transparent text-ink-3 hover:text-ink-2'
+              className={`h-10 text-[11px] font-semibold uppercase tracking-[0.12em] border-b-2 -mb-px transition-colors ${active
+                ? 'text-ink border-ink'
+                : 'text-ink-3 border-transparent hover:text-ink'
                 }`}
             >
               {label}

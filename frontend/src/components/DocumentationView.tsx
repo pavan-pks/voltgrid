@@ -82,23 +82,21 @@ const ROUTE_SCENARIOS: Record<
 };
 
 const Eyebrow: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <p className="text-[11px] font-mono font-semibold uppercase tracking-[0.12em] text-accent">
-    {children}
-  </p>
+  <p className="vg-eyebrow">{children}</p>
 );
 
 const H1: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <h1 className="text-[30px] sm:text-[38px] font-bold tracking-[-0.03em] leading-[1.1] text-ink max-w-[760px]">
+  <h1 className="text-[38px] sm:text-[56px] font-bold tracking-[-0.045em] leading-[1.02] text-ink max-w-[860px]">
     {children}
   </h1>
 );
 
 const Lede: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <p className="text-[15px] leading-relaxed text-ink-2 max-w-[720px]">{children}</p>
+  <p className="text-[15px] sm:text-[16px] leading-relaxed text-ink-2 max-w-[720px]">{children}</p>
 );
 
 const SectionLabel: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-3 mb-3">
+  <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-3 mb-3">
     {children}
   </div>
 );
@@ -109,7 +107,7 @@ const ConsoleButton: React.FC<{ onClick: () => void; children: React.ReactNode }
 }) => (
   <button
     onClick={onClick}
-    className="h-9 px-4 rounded bg-ink text-canvas text-[12px] font-medium inline-flex items-center space-x-2 hover:opacity-90 transition-opacity"
+    className="h-10 px-5 rounded-xl vg-btn-primary text-[12px] font-semibold inline-flex items-center space-x-2"
   >
     <span>{children}</span>
     <ArrowRight className="w-3.5 h-3.5" />
@@ -122,7 +120,7 @@ const GhostButton: React.FC<{ onClick: () => void; children: React.ReactNode }> 
 }) => (
   <button
     onClick={onClick}
-    className="h-9 px-4 rounded border border-line bg-surface text-ink text-[12px] font-medium hover:bg-surface-2 transition-colors"
+    className="h-10 px-5 rounded-[2px] border border-ink bg-surface text-ink text-[12px] font-semibold hover:bg-surface-2 transition-colors"
   >
     {children}
   </button>
@@ -138,9 +136,9 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
 
   return (
     <div className="flex-1 overflow-y-auto bg-canvas text-ink select-text">
-      <div className="max-w-[920px] mx-auto px-6 py-12 space-y-12">
+      <div className="max-w-[980px] mx-auto px-6 py-14 space-y-14">
         {/* Sub-navigation */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-line">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-line">
           <div className="font-mono text-[11px] uppercase tracking-[0.12em] text-ink-3">
             VoltGrid / <span className="text-ink font-semibold">{section}</span>
           </div>
@@ -149,10 +147,12 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
 
         {/* ABOUT */}
         {section === 'about' && (
-          <section className="space-y-10">
-            <div className="space-y-4">
+          <section className="space-y-12">
+            <div className="space-y-5 pt-4">
               <Eyebrow>About</Eyebrow>
-              <H1>Real-time EV fleet telemetry and charging dispatch for Bengaluru.</H1>
+              <H1>
+                Two domains in one live console: EV battery intelligence and fleet management.
+              </H1>
               <Lede>
                 VoltGrid monitors five delivery vans across Bengaluru corridors in real time,
                 combining live street routing, pack-level battery and thermal telemetry, and
@@ -162,7 +162,7 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
               </Lede>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 border-t border-line">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
               {[
                 {
                   eyebrow: 'Fleet Operations',
@@ -189,17 +189,17 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                   ),
                 },
               ].map((pillar) => (
-                <div key={pillar.eyebrow} className="py-5 sm:pr-8 border-b sm:border-b-0 border-line">
-                  <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-ink-3">
+                <div key={pillar.eyebrow} className="vg-card p-6">
+                  <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-accent">
                     {pillar.eyebrow}
                   </div>
-                  <div className="text-[15px] font-semibold text-ink mt-1">{pillar.title}</div>
-                  <p className="text-[12px] leading-relaxed text-ink-2 mt-1.5">{pillar.text}</p>
+                  <div className="text-[16px] font-semibold text-ink mt-1.5">{pillar.title}</div>
+                  <p className="text-[12px] leading-relaxed text-ink-2 mt-2">{pillar.text}</p>
                 </div>
               ))}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 border-t border-line">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
               {[
                 {
                   stat: '40.5 kWh',
@@ -217,11 +217,11 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                   text: 'Hubs are ranked by street detour, charge time, and queue — Autopilot picks the winner, or the operator approves. Vans charge to a health-aware target (capped at 80%) and resume on real streets.',
                 },
               ].map((fact) => (
-                <div key={fact.label} className="py-5 sm:pr-6 border-b sm:border-b-0 border-line">
-                  <div className="font-mono font-bold text-[26px] tracking-tight tabular-nums text-ink">
+                <div key={fact.label} className="vg-card p-6">
+                  <div className="font-mono font-bold text-[28px] tracking-tight tabular-nums text-ink">
                     {fact.stat}
                   </div>
-                  <div className="text-[13px] font-semibold text-ink mt-1">{fact.label}</div>
+                  <div className="text-[13px] font-semibold text-ink mt-2">{fact.label}</div>
                   <p className="text-[12px] leading-relaxed text-ink-2 mt-1.5">{fact.text}</p>
                 </div>
               ))}
@@ -273,9 +273,11 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
         {/* METHOD */}
         {section === 'method' && (
           <section className="space-y-10">
-            <div className="space-y-4">
+            <div className="space-y-5">
               <Eyebrow>Method</Eyebrow>
-              <H1>Stream first, score every hub, then route on real streets.</H1>
+              <H1>
+                Stream first, score every hub, then route on real streets.
+              </H1>
               <Lede>
                 Raw GPS pings cannot tell you whether a van will reach Whitefield or Electronic City.
                 Each stage narrows uncertainty so the operator only sees actionable options. The model
@@ -381,7 +383,7 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
             <div className="border-t border-line pt-8 space-y-6">
               <div>
                 <SectionLabel>Parameters we consider</SectionLabel>
-                <h2 className="text-[17px] font-semibold text-ink">
+                <h2 className="text-[22px] font-semibold tracking-[-0.02em] text-ink">
                   Every threshold and constant behind the decisions
                 </h2>
               </div>
@@ -443,7 +445,7 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                     ],
                   },
                 ].map((paramGroup) => (
-                  <div key={paramGroup.group} className="space-y-1.5">
+                  <div key={paramGroup.group} className="vg-card p-5 space-y-1.5">
                     <div className="font-semibold text-[13px] text-ink">{paramGroup.group}</div>
                     <dl className="border-t border-line">
                       {paramGroup.rows.map(([term, meaning]) => (
@@ -460,11 +462,122 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
               </div>
             </div>
 
+            {/* Algorithm: the computation, step by step, with worked numbers */}
+            <div className="border-t border-line pt-10 space-y-6">
+              <div>
+                <SectionLabel>The algorithm, step by step</SectionLabel>
+                <h2 className="text-[22px] font-semibold tracking-[-0.02em] text-ink">
+                  Exactly how each decision is computed
+                </h2>
+                <p className="text-[13px] text-ink-2 leading-relaxed max-w-[720px] mt-2">
+                  Every stage below runs on live data. The numbers in the worked lines are from the
+                  demo fleet — the same formulas run in the stream pipeline, the hub scorer, and the
+                  journey planner.
+                </p>
+              </div>
+              <ol className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {[
+                  {
+                    step: '1',
+                    title: 'Normalize & window',
+                    body: (
+                      <>
+                        Guard bounds (Bengaluru 12.80–13.20°N, 77.45–77.80°E), then measure real
+                        consumption over a rolling 20 s window.
+                      </>
+                    ),
+                    formula: 'wh_per_km = Σ energy_wh ÷ Σ distance_km  (clamp 60–450)',
+                  },
+                  {
+                    step: '2',
+                    title: 'Energy model',
+                    body: (
+                      <>
+                        SoH shrinks the pack; SoC scales what is left. Range and arrival projection
+                        follow directly.
+                      </>
+                    ),
+                    formula: 'usable = 40.5 × SoH × SoC  ·  range = usable × 1000 ÷ Wh/km',
+                  },
+                  {
+                    step: '3',
+                    title: 'Detect & forecast',
+                    body: (
+                      <>
+                        Classify the fleet state from thresholds, and predict when a warming pack
+                        crosses 42°C at its current trend.
+                      </>
+                    ),
+                    formula: 'eta_min = (42.0 − temp_max) ÷ trend(°C/min)',
+                  },
+                  {
+                    step: '4',
+                    title: 'Score every hub (MCDA)',
+                    body: (
+                      <>
+                        Arrival SoC by physics, detour km over the direct path, charge time to
+                        target, queue for busy ports. Lower J wins; unreachable hubs get +1000.
+                      </>
+                    ),
+                    formula: 'J = detour/36 × 60 + kWh_needed ÷ kW × 60 + (4 − ports) × 3.5',
+                  },
+                  {
+                    step: '5',
+                    title: 'Search the journey (Dijkstra)',
+                    body: (
+                      <>
+                        States are (stop, SoC bucket of 2%). Drive edges cost distance ÷ 36 km/h
+                        and must arrive ≥ 1%; charge edges cost energy ÷ (power × 0.85). The first
+                        dock pop wins minimum total minutes.
+                      </>
+                    ),
+                    formula: 'min Σ (drive_min + charge_min + queue_min) over all stop sequences',
+                  },
+                  {
+                    step: '6',
+                    title: 'Set the charge target',
+                    body: (
+                      <>
+                        Just enough for the onward leg from the hub, plus reserve and post-delivery
+                        escape — quantised to 2%, floor of +8% over arrival, capped at 80%.
+                      </>
+                    ),
+                    formula: 'target = min(80, max(arr + 8, need + 15))  ·  need = leg × 1.25 × Wh/km',
+                  },
+                  {
+                    step: '7',
+                    title: 'Dispatch & guard',
+                    body: (
+                      <>
+                        Autopilot order: hands-off → at-hub → thermal emergency → can-finish →
+                        needs-charge → best reachable hub. At the hub, the 42°C gate holds power at
+                        0 kW until the pack is cool.
+                      </>
+                    ),
+                    formula: 'command → loner_ev_commands → van drives → gates → charges → resumes',
+                  },
+                ].map((algo) => (
+                  <li key={algo.step} className="vg-card p-5 space-y-2">
+                    <div className="flex items-center space-x-2.5">
+                      <span className="w-6 h-6 rounded-lg vg-btn-primary font-mono text-[11px] font-bold flex items-center justify-center">
+                        {algo.step}
+                      </span>
+                      <span className="font-semibold text-[14px] text-ink">{algo.title}</span>
+                    </div>
+                    <p className="text-[12px] text-ink-2 leading-relaxed">{algo.body}</p>
+                    <p className="font-mono text-[10.5px] text-ink bg-surface-2 border border-line rounded-lg px-3 py-2 leading-relaxed">
+                      {algo.formula}
+                    </p>
+                  </li>
+                ))}
+              </ol>
+            </div>
+
             {/* Decision model: states, hub score, autopilot rules, journey */}
             <div className="border-t border-line pt-8 space-y-6">
               <div>
                 <SectionLabel>The decision model</SectionLabel>
-                <h2 className="text-[17px] font-semibold text-ink">
+                <h2 className="text-[22px] font-semibold tracking-[-0.02em] text-ink">
                   How VoltGrid decides where and when a van charges
                 </h2>
               </div>
@@ -637,10 +750,12 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
 
         {/* DOCS */}
         {section === 'docs' && (
-          <section className="space-y-10">
-            <div className="space-y-4">
+          <section className="space-y-12">
+            <div className="space-y-5">
               <Eyebrow>Docs</Eyebrow>
-              <H1>How VoltGrid works, step by step.</H1>
+              <H1>
+                How VoltGrid works, step by step.
+              </H1>
               <Lede>
                 No background needed. Each step explains what the system does, how it is wired, and
                 what it gives the fleet operator. Every topic, endpoint, and parameter reflects the
@@ -657,11 +772,13 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                       Five vehicles (<span className="font-mono">EV_041</span>–
                       <span className="font-mono">EV_045</span>) drive OSRM street routes across
                       Silk Board–Whitefield, Old Madras Road, Bellary Road, Hosur Road, and
-                      Koramangala–Bellandur, at 12× demo pacing. Each van emits 1 Hz{' '}
+                      Koramangala–Bellandur, at 8× demo pacing. Each van emits 1 Hz{' '}
                       <span className="font-mono">ev_battery_telemetry</span> (
                       <span className="font-mono">v1.0</span>) messages. When a delivery is
                       completed the next mission starts from the delivery spot, heading to a new
-                      drop across the city.
+                      drop across the city. Chained missions route over an offline street graph
+                      (cached OSRM corridor geometry plus BMTC bus-route chains), so vans follow
+                      real streets even where the live routing API is unreachable.
                     </>
                   ),
                   note: 'For the operator: every van moves along real Bengaluru streets with realistic battery drain, and its live route — not a fixed corridor — is what the map draws.',
@@ -736,7 +853,7 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                       <div>
                         <div className="font-semibold text-ink mb-1">Simulated</div>
                         <p>
-                          Tata Nexon EV battery discharge at 12× demo pacing, thermal stress on
+                          Tata Nexon EV battery discharge at 8× demo pacing, thermal stress on
                           EV_042, low-SoC start on EV_044, DC fast-charging to health-aware targets
                           (capped at 80%, thermal-gated), and chained delivery missions across the
                           city.
@@ -773,11 +890,11 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
             <div className="space-y-6 pt-2">
               <div>
                 <SectionLabel>Key concepts &amp; terminology</SectionLabel>
-                <h2 className="text-[17px] font-semibold text-ink">
+                <h2 className="text-[22px] font-semibold tracking-[-0.02em] text-ink">
                   Core terms &amp; definitions
                 </h2>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                 {[
                   {
                     domain: 'Fleet & routing',
@@ -809,7 +926,7 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                     ],
                   },
                 ].map((column) => (
-                  <div key={column.domain} className="space-y-1.5">
+                  <div key={column.domain} className="vg-card p-5 space-y-1.5">
                     <div className="font-semibold text-[13px] text-ink">{column.domain}</div>
                     <dl className="border-t border-line">
                       {column.terms.map(([term, meaning]) => (

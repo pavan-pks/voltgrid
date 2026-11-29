@@ -230,7 +230,7 @@ function createDestinationDockHTML(): string {
         border:1.5px solid var(--accent);
         border-radius:4px;
         padding:3px 8px;
-        font-family:'Plus Jakarta Sans', sans-serif;
+        font-family:'Inter', sans-serif;
         font-size:10px;
         font-weight:700;
         display:flex;
@@ -256,7 +256,7 @@ function createChargingStationHTML(hubId: string, name: string, ports: number, p
         border:1.5px solid var(--ok);
         border-radius:4px;
         padding:2px 5px;
-        font-family:'Plus Jakarta Sans', sans-serif;
+        font-family:'Inter', sans-serif;
         font-size:9px;
         font-weight:700;
         display:flex;
@@ -917,7 +917,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
           <span style="width:7px; height:7px; border-radius:50%; background:${statusColor}; display:inline-block;"></span>
           <span>${assetId}</span>
           <span style="color:${isSelected ? 'var(--accent)' : 'var(--accent)'};">${soc}%</span>
-          ${isSelected ? `<span style="font-family:'Plus Jakarta Sans', sans-serif; font-size:9px; color:var(--ink-2); font-weight:500;">· ${stateText}</span>` : ''}
+          ${isSelected ? `<span style="font-family:'Inter', sans-serif; font-size:9px; color:var(--ink-2); font-weight:500;">· ${stateText}</span>` : ''}
         </div>
       `;
     });

@@ -1,107 +1,141 @@
-# VoltGrid — Real-Time EV Fleet Telemetry & Charging Dispatch
+<div align="center">
 
-Built for the Configure 2026 Mobility Hackathon using Condense, Apache Kafka, FastAPI, React, and MapLibre GL JS.
+# VoltGrid
 
-## Setup
+### Real-time EV fleet telemetry, battery intelligence & charging dispatch
 
-1. Copy `.env.example` to `.env` and set your Kafka credentials (`KAFKA_BOOTSTRAP`, `KAFKA_USERNAME`, `KAFKA_PASSWORD`). Never commit `.env` or secrets to Git.
-2. Ensure all Kafka topics and consumer groups use the `loner_` prefix (`loner_ev_telemetry`, `loner_ev_enriched`, `loner_ev_alerts`, `loner_ev_commands`).
-3. Install dependencies (Python 3.11+ and Node 20+):
+**One console that combines two domains — Fleet Management & Tracking and EV Battery & Charging Intelligence — for commercial EV fleets on Bengaluru streets.**
 
-```bash
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements-dev.txt        # or requirements.txt for runtime only
+![Python](https://img.shields.io/badge/Python-3.11-3776AB?style=flat-square&logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?style=flat-square&logo=fastapi&logoColor=white)
+![React](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black)
+![Apache Kafka](https://img.shields.io/badge/Apache_Kafka-streams-231F20?style=flat-square&logo=apachekafka&logoColor=white)
+![MapLibre](https://img.shields.io/badge/MapLibre-GL_JS-1E3A8A?style=flat-square&logo=maplibre&logoColor=white)
+![MIT](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)
 
-cd frontend && npm install && cd ..
-```
+*Built for the Configure 2026 Mobility Hackathon — streaming pipeline powered by Condense and Apache Kafka.*
 
-## Running the stack
+[Setup](#-quick-start) · [Algorithm](#-the-algorithm-step-by-step) · [Architecture](#-architecture) · [Docs](#-inside-the-app)
 
-Run each component in its own terminal from the repository root (with the venv active):
+<br/>
 
-```bash
-# 1. Telemetry simulator (1 Hz fleet feed). Use --dry-run to print events
-#    instead of publishing to Kafka; --demo for the choreographed scenario.
-python simulator/ev_telemetry_sim.py
-python simulator/ev_telemetry_sim.py --dry-run --demo
+<img src="docs/assets/console-dark.png" alt="VoltGrid live console — fleet roster, Bengaluru map with charging branch, and battery inspector" width="100%"/>
 
-# 2. Backend API + WebSocket bridge (REST on :8000)
-uvicorn backend.main:app --host 0.0.0.0 --port 8000
+</div>
 
-# 3. Frontend dev server (http://localhost:5173, proxies /api and /ws to :8000)
-cd frontend && npm run dev
-```
+---
 
-To serve the built frontend from the backend instead of the Vite dev server:
+## Why VoltGrid
 
-```bash
-cd frontend && npm run build   # creates frontend/dist, which backend serves at /
-```
+A delivery van at 18% SoC in Bellary Road traffic is not a dashboard problem — it is a missed delivery. Reactive alerts fire when it is already too late. VoltGrid runs the battery physics **in the stream, every second**, forecasts thermal and range problems kilometers before they happen, plans the optimal charging stop across the whole journey, and dispatches it — automatically or with one click.
 
-### Offline demo mode (no Kafka needed)
+Two domains, one loop:
 
-For UI development or a quick walkthrough without broker credentials, the demo
-server runs the full console with simulated 1 Hz telemetry driven by the real
-simulator state machines and enrichment pipeline:
-
-```bash
-cd frontend && npm run build   # once
-pip install websockets         # enables the live telemetry WebSocket
-python scripts/demo_server.py  # console at http://localhost:8000
-```
-
-The demo runs at 18x real-time pacing so a full drive → charge → deliver cycle
-is visible within a minute or two. **Autopilot** is on by default (toggle via the
-`Auto` button or `POST /api/autopilot`): it watches every van's charge and
-temperature and dispatches charging reroutes automatically, and after each
-delivery the van starts its next mission from the delivery spot itself — it never
-respawns at the corridor start. Operator reroute/reset buttons act directly on
-the in-process simulators.
-
-The Condense stream-processing logic lives in `condense_pipeline/` and runs in
-Condense Cloud against the same topics. Smoke-run the transforms locally with:
-
-```bash
-python -m condense_pipeline.transform_enrichment
-python -m condense_pipeline.alert_rules
-```
-
-End-to-end verification of the Condense cloud pipeline (publishes one raw event
-and waits for the enriched output):
-
-```bash
-python tests/verify_condense_e2e.py
-```
-
-## Tests
-
-```bash
-# Python unit/integration tests (hermetic: Kafka and OSRM are mocked)
-pytest
-
-# Frontend unit tests + typecheck + production build
-cd frontend && npm test && npm run build
-```
-
-CI runs both suites on every push (`.github/workflows/ci.yml`).
-
-## API quick reference
-
-| Endpoint | Description |
+| Fleet management & tracking | EV battery & charging intelligence |
 | --- | --- |
-| `GET /health` | Health check |
-| `GET /api/fleet` | Latest telemetry for all vehicles |
-| `GET /api/fleet/{asset_id}` | Telemetry, scored charging hubs, split polylines |
-| `GET /api/hubs` | Bengaluru DC fast-charging hubs |
-| `GET /api/alerts` | Active alerts and history |
-| `POST /api/reroute` | Dispatch `REROUTE_TO_CHARGER` (validates asset and hub) |
-| `POST /api/alerts/clear` | Clear active alert(s) and dispatch `CLEAR_ALERT` |
-| `POST /api/reset` | Dispatch `RESET_DEMO` |
-| `WS /ws/fleet` | Live telemetry / alert stream with snapshot on connect |
+| 1 Hz live positions on real Bengaluru corridors | SoC / SoH-adjusted usable energy & effective range |
+| OSRM street routing & whole-journey Dijkstra planning | Rolling Wh/km consumption & aux power model |
+| Chained deliveries, Autopilot & operator dispatch | Thermal trend → **THERMAL_WATCH forecast ETA** |
+| Alert lifecycle (raise → act → auto-clear) | Health-aware charge targets · 42°C thermal gate |
 
-Dispatch endpoints return `503` when the Kafka publish fails, so the console never reports a dispatch that did not happen.
+---
 
-## Asset Attribution & Licensing
-- **3D models**: the delivery van, charging-hub, and delivery-dock models rendered over the map are procedural Three.js geometry (no third-party assets).
-- **Street Routing**: Turn-by-turn road geometries via the [OSRM](https://project-osrm.org/) open-source routing engine and OpenStreetMap contributors.
-- **Map Tiles**: Carto Voyager GL basemap style.
+## The algorithm, step by step
+
+Every stage runs on live data. Full derivations and a parameter reference live in the app's **Method** page.
+
+<img src="docs/assets/algorithm-docs.png" alt="Algorithm step by step — worked formulas" width="100%"/>
+
+1. **Normalize & window** — guard Bengaluru bounds, then measure real consumption over a rolling 20 s window: `wh_per_km = Σ energy_wh ÷ Σ distance_km` (clamped 60–450).
+2. **Energy model** — aging shrinks the pack, SoC scales what is left: `usable = 40.5 kWh × SoH × SoC`, `range = usable × 1000 ÷ Wh/km`, and projected arrival SoC subtracts traction + aux×ETA.
+3. **Detect & forecast** — classify `HEALTHY / WATCH / CRITICAL_THERMAL / CRITICAL_RANGE` from threshold tiers (42/40/5.5 and 48/45/8 for thermal, 1.0/22 and 0.85/15 for range), and predict when a warming pack crosses 42°C: `eta = (42 − temp_max) ÷ trend(°C/min)`.
+4. **Score every hub (MCDA)** — arrival SoC by physics, detour km, charge time, queue for busy ports: `J = detour/36×60 + kWh_needed÷kW×60 + (4−ports)×3.5` minutes. Lower wins; unreachable hubs get +1000.
+5. **Search the journey (Dijkstra)** — states are `(stop, SoC bucket of 2%)`; drive edges cost `distance ÷ 36 km/h` and must arrive ≥ 1%; charge edges cost `energy ÷ (power × 0.85)`. The winner is the minimum-door-to-door-minute stop sequence.
+6. **Set the charge target** — just enough for the onward leg plus reserve and post-delivery escape: `target = min(80, max(arr + 8, need + 15))`, quantised to 2%, never past the 80% taper.
+7. **Dispatch & guard** — Autopilot order: hands-off → at-hub → thermal emergency → can-finish → needs-charge → best reachable hub. At the hub, a pack over 42°C is pre-conditioned at 0 kW before any current flows.
+
+---
+
+## Architecture
+
+<img src="docs/assets/architecture.png" alt="VoltGrid stream architecture — simulator to Kafka to Condense to FastAPI to console" width="100%"/>
+
+- **EV Simulator** — five Tata Nexon EV vans (40.5 kWh) drive real OSRM street routes at 1 Hz, with chained delivery missions and realistic battery/thermal physics.
+- **Apache Kafka** — `loner_ev_telemetry` (raw) → **Condense** stream enrichment → `loner_ev_enriched` + `loner_ev_alerts` (`RANGE_DEFICIT`, `THERMAL_SURGE`).
+- **FastAPI + WebSocket** — hub scoring, journey planner, Autopilot, dispatch bridge (`loner_ev_commands`), 1 Hz `/ws/fleet`.
+- **React console** — MapLibre GL JS + Three.js 3D overlay, 2D / 3D / Drone camera modes, journey planner, tabbed vehicle inspector with a battery schematic.
+
+---
+
+## Inside the app
+
+- **Live console** — fleet roster, animated vans on real streets, colored route states (blue reachable · grey shortfall · amber charger detour · green post-charge continuation).
+- **Journey planner** — *Route & stops* runs the Dijkstra search on demand and animates the winning charging branch with leg-by-leg SoC flow and timing.
+- **Vehicle inspector** — dispatch / route / battery tabs: hub scores with J breakdown, and battery intelligence rows (temp trend, thermal forecast ETA, charge target, thermal gate state).
+- **Method & Docs pages** — the full parameter reference (every threshold and constant), the algorithm above, and a two-domain glossary.
+
+---
+
+## Quick start
+
+Requires **Python 3.11+** and **Node 20+**.
+
+```bash
+git clone https://github.com/pavan-pks/voltgrid.git && cd voltgrid
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+
+cd frontend && npm install && npm run build && cd ..
+pip install websockets          # enables the live telemetry WebSocket
+python scripts/demo_server.py   # console at http://localhost:8000
+```
+
+The offline demo runs the **full stack** — real simulator state machines, the real enrichment pipeline, Autopilot on by default — with no Kafka credentials needed. A full drive → forecast → charge → deliver cycle plays out in a minute or two.
+
+### Full stack (with Kafka)
+
+Copy `.env.example` to `.env` with your Kafka credentials (`KAFKA_BOOTSTRAP`, `KAFKA_USERNAME`, `KAFKA_PASSWORD`); all topics use the `loner_` prefix. Then run each component in its own terminal:
+
+```bash
+python simulator/ev_telemetry_sim.py                  # 1 Hz fleet feed (--dry-run --demo to preview)
+uvicorn backend.main:app --host 0.0.0.0 --port 8000   # API + WebSocket
+cd frontend && npm run dev                            # Vite dev server on :5173
+```
+
+---
+
+## Repo structure
+
+```
+backend/            FastAPI app, hub scoring (MCDA), journey planner (Dijkstra), Autopilot
+condense_pipeline/  Stream enrichment: energy model, detection tiers, thermal forecast
+simulator/          1 Hz EV telemetry sim — Bengaluru corridors, battery/thermal physics
+frontend/           React + TypeScript console — MapLibre 2D/3D/Drone, inspector, docs
+tests/              140 pytest (planner, routing, alerts, pipeline, live routes)
+docs/assets/        Console & architecture renders
+```
+
+---
+
+## Testing
+
+```bash
+.venv/bin/pytest          # 140 tests — journey planner optimality (vs brute force),
+                          # hub scoring, alert lifecycle, thermal forecast, live routes
+cd frontend && npx vitest # 11 tests — route-state regression, sanitizer
+npx tsc --noEmit          # strict typecheck
+```
+
+---
+
+## Real vs simulated
+
+| Real | Simulated |
+| --- | --- |
+| Kafka + Condense stream pipeline, FastAPI/WebSocket dispatch, Autopilot decision model, Dijkstra journey planner, OSRM street geometry + offline street graph (BMTC bus-route chains), Bengaluru corridors & hub coordinates | Tata Nexon EV battery discharge (8× demo pacing), thermal stress scenarios, DC fast-charge sessions (health-aware targets, thermal gate), chained delivery missions |
+
+**Attributions** — 3D models: procedural Three.js geometry. Map tiles: Carto / OpenStreetMap. Routing: OSRM.
+
+## License
+
+[MIT](LICENSE)

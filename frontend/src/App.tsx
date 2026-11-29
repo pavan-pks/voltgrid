@@ -431,7 +431,7 @@ export const App: React.FC = () => {
                 className="lg:hidden fixed inset-0 z-30 bg-black/30"
                 onClick={() => setShowRoster(false)}
               />
-              <div className="z-40 h-full flex shrink-0 absolute left-0 top-0 bottom-0 shadow-xl lg:static lg:z-20 lg:shadow-none">
+              <div className="z-40 h-full flex shrink-0 absolute left-0 top-0 bottom-0 border-r border-line lg:static lg:z-20">
                 <FleetRoster
                   fleet={fleet}
                   selectedAssetId={selectedAssetId}
@@ -455,7 +455,7 @@ export const App: React.FC = () => {
 
           {/* Right Vehicle Inspector (Responsive overlay drawer on small screens) */}
           {selectedAssetId && (
-            <div className="z-30 h-full flex shrink-0 w-full sm:w-[340px] absolute right-0 top-0 shadow-xl sm:relative sm:shadow-none">
+            <div className="z-30 h-full flex shrink-0 w-full sm:w-[340px] absolute right-0 top-0 border-l border-line sm:relative">
               <VehicleInspector
                 assetId={selectedAssetId}
                 detail={selectedDetail}
