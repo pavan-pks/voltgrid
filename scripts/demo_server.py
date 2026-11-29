@@ -154,10 +154,15 @@ def _feed_loop() -> None:
                 sim_state = _sim_states[asset_id]
                 is_rerouting = sim_state.mode == "REROUTING"
                 # Publish the exact route the vehicle is following so the map
-                # draws the real path (mission, detour, or post-charge leg).
+                # draws the real path anchored right at the vehicle's current position.
+                remaining_wps = [(sim_state.current_lat, sim_state.current_lon)] + list(
+                    sim_state.current_waypoints[sim_state.segment_idx + 1 :]
+                )
+                if len(remaining_wps) < 2 and sim_state.current_waypoints:
+                    remaining_wps = [(sim_state.current_lat, sim_state.current_lon), sim_state.current_waypoints[-1]]
                 set_live_route(
                     asset_id,
-                    sim_state.current_waypoints,
+                    remaining_wps,
                     sim_state.current_dest,
                     sim_state.target_hub_id if sim_state.mode in ("REROUTING", "CHARGING") else None,
                 )

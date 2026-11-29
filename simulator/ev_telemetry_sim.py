@@ -200,8 +200,7 @@ class VehicleSimState:
                 (hub.latitude, hub.longitude),
                 num_intermediate=6,
             )
-        # Anchor the route at the van's exact position so it never glides
-        # across blocks to reach waypoints[0] (failure mode b).
+        # Anchor the route at current van position so it never cuts across blocks
         if not detour or detour[0] != (self.current_lat, self.current_lon):
             detour = [(self.current_lat, self.current_lon), *detour]
         self.current_waypoints = list(detour)
@@ -341,7 +340,7 @@ class VehicleSimState:
         )
         self.current_heading = next_heading
         self.mode = "DRIVING"
-        self.delivery_pause_ticks = 2
+        self.delivery_pause_ticks = 0
         logger.info(
             "[%s] Delivery complete (drop #%d). New mission from delivery spot -> %s",
             self.profile.asset_id,
@@ -352,6 +351,7 @@ class VehicleSimState:
     def step(self, dt_sec: float) -> dict[str, Any]:
         """Advance vehicle state by dt_sec and return an ev_battery_telemetry v1.0 payload."""
         self.tick_count += 1
+        traversed_path = None
         usable_capacity_kwh = self.profile.battery_capacity_kwh * (self.soh_pct / 100.0)
 
         # Chain the next delivery from the current position (no respawn at start)
@@ -431,14 +431,12 @@ class VehicleSimState:
                     waypoints = (
                         list(cont_pts)
                         if len(cont_pts) >= 2
-                        else list(generate_detour_waypoints(start, (dest_lat, dest_lon), num_intermediate=8))
+                        else list(generate_detour_waypoints((self.current_lat, self.current_lon), (dest_lat, dest_lon), num_intermediate=8))
                     )
                 except Exception:
-                    # Never fall back to a 2-point straight line (failure mode a):
-                    # keep intermediate street waypoints even without OSRM.
-                    waypoints = list(generate_detour_waypoints(start, (dest_lat, dest_lon), num_intermediate=8))
-                if not waypoints or waypoints[0] != start:
-                    waypoints.insert(0, start)
+                    waypoints = list(generate_detour_waypoints((self.current_lat, self.current_lon), (dest_lat, dest_lon), num_intermediate=8))
+                if not waypoints or waypoints[0] != (self.current_lat, self.current_lon):
+                    waypoints.insert(0, (self.current_lat, self.current_lon))
                 self.current_waypoints = waypoints
                 self.segment_lengths = compute_segment_lengths_km(self.current_waypoints)
                 self.segment_idx = 0
@@ -468,7 +466,11 @@ class VehicleSimState:
             else:
                 # Calm 8x pacing keeps 1-second interpolation tightly aligned with street curves
                 distance_km = (speed_kmh / 3600.0) * dt_sec * 8.0
+                start_point = (self.current_lat, self.current_lon)
+                start_segment = self.segment_idx
+                route = self.current_waypoints
                 self._advance_route(distance_km)
+                traversed_path = [start_point, *route[start_segment + 1:self.segment_idx + 1]]
 
             lat, lon, heading, corridor_rem_km = interpolate_along_route(
                 self.current_waypoints,
@@ -557,6 +559,13 @@ class VehicleSimState:
                 self.coolant_inlet_c = round(28.0 + (self.temp_avg_c - 30.0) * 0.25, 2)
                 self.coolant_outlet_c = round(self.coolant_inlet_c + 2.8, 2)
 
+        if traversed_path is not None:
+            # Hub arrival can snap away from the driven road; do not animate that jump.
+            if (self.current_lat, self.current_lon) == (lat, lon):
+                traversed_path.append((self.current_lat, self.current_lon))
+            else:
+                traversed_path = None
+
         timestamp_utc = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
         return {
@@ -593,6 +602,7 @@ class VehicleSimState:
                 "longitude": self.current_lon,
                 "speed_kmh": speed_kmh,
                 "heading_deg": self.current_heading,
+                **({"traversed_path": traversed_path} if traversed_path is not None else {}),
                 "remaining_route_km": remaining_route_km,
                 "mission_count": self.mission_count,
                 "dest_lat": round(self.current_dest[0], 6),

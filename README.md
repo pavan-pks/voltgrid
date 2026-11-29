@@ -19,7 +19,7 @@
 
 <br/>
 
-<img src="docs/assets/console-dark.png" alt="VoltGrid live console — fleet roster, Bengaluru map with charging branch, and battery inspector" width="100%"/>
+<img src="docs/assets/console-charging-branch.png" alt="VoltGrid live console — real-time EV fleet telemetry, animated charger detour (amber) to Hub 03 and post-charge continuation (green) to delivery dock" width="100%"/>
 
 </div>
 
@@ -70,9 +70,26 @@ Every stage runs on live data. Full derivations and a parameter reference live i
 ## Inside the app
 
 - **Live console** — fleet roster, animated vans on real streets, colored route states (blue reachable · grey shortfall · amber charger detour · green post-charge continuation).
+
+<br/>
+
+<details>
+<summary><b>View Direct Delivery Console (Reachability & Corridor Mode)</b></summary>
+<br/>
+<img src="docs/assets/console-dark.png" alt="VoltGrid direct delivery mode with reachability preview" width="100%"/>
+</details>
+
+<br/>
 - **Journey planner** — *Route & stops* runs the Dijkstra search on demand and animates the winning charging branch with leg-by-leg SoC flow and timing.
 - **Vehicle inspector** — dispatch / route / battery tabs: hub scores with J breakdown, and battery intelligence rows (temp trend, thermal forecast ETA, charge target, thermal gate state).
 - **Method & Docs pages** — the full parameter reference (every threshold and constant), the algorithm above, and a two-domain glossary.
+
+<br/>
+
+| Dispatch (MCDA Hub Optimization) | Route & Stops (Dijkstra Planning) | Battery & Thermal Diagnostics |
+| :---: | :---: | :---: |
+| <img src="docs/assets/inspector-dispatch.png" alt="Dispatch tab — MCDA hub scoring & one-click dispatch" width="100%"/> | <img src="docs/assets/inspector-route.png" alt="Route & stops tab — door-to-door Dijkstra journey" width="100%"/> | <img src="docs/assets/inspector-battery.png" alt="Battery tab — 2D pack schematic & live thermal telemetry" width="100%"/> |
+| **Dispatch:** Ranked charging hubs by physics & wait times | **Route:** State-space Dijkstra stop sequence & arrival SoC | **Battery:** 2D cell schematic, coolant delta & pack metrics |
 
 ---
 
@@ -139,3 +156,14 @@ npx tsc --noEmit          # strict typecheck
 ## License
 
 [MIT](LICENSE)
+
+### Route animation and offline routing
+
+Simulator telemetry includes the road vertices traversed since the previous tick,
+so the map can animate turns without cutting corners. If a telemetry source does
+not supply that geometry, or an update is missed, the map snaps to the reported
+position instead of drawing an invented straight-line movement. External Condense
+transforms must preserve the optional `location.traversed_path` field for smooth
+animation. Cached route matches and the synthetic fallback used when OSRM is
+unavailable are approximations, not guaranteed road geometry; they can still
+produce off-road simulator positions.

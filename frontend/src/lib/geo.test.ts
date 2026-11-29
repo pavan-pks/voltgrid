@@ -88,3 +88,14 @@ describe('pathLengthKm', () => {
     expect(pathLengthKm([[NaN, NaN], [12.9, 77.6]])).toBe(0);
   });
 });
+
+describe('route-following animation', () => {
+  it('follows the corner rather than cutting diagonally', async () => {
+    const { positionAlongPath } = await import('./geo');
+    const path: [number, number][] = [[12.95, 77.60], [12.951, 77.60], [12.951, 77.601]];
+    const first = positionAlongPath(path, 0.25).point;
+    const second = positionAlongPath(path, 0.75).point;
+    expect(first[1]).toBeCloseTo(77.60, 7);
+    expect(second[0]).toBeCloseTo(12.951, 7);
+  });
+});

@@ -1,0 +1,13 @@
+{
+  "name": "voltgrid-telemetry-enricher",
+  "version": "1.0.0",
+  "private": true,
+  "description": "VoltGrid EV Telemetry Stream Enrichment Engine for Condense",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "kafkajs": "^2.2.4"
+  }
+}

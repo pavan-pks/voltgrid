@@ -4,7 +4,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import * as THREE from 'three';
 import { Box, Crosshair, Layers, Users } from 'lucide-react';
 import { EVTelemetry, ChargingHub, DeliverySpot, RoutePolylines } from '../types/telemetry';
-import { sanitizeLatLng, toMaplibreLine } from '../lib/geo';
+import { sanitizeLatLng, toMaplibreLine, positionAlongPath, haversineKm, LatLng } from '../lib/geo';
 import { Theme } from '../lib/theme';
 
 const BASEMAP_STYLES: Record<Theme, string> = {
@@ -48,6 +48,7 @@ interface AnimatedVehicleState {
   targetLat: number;
   targetBearing: number;
   animStartMs: number;
+  path: LatLng[] | null;
   statusColor: string;
   isSelected: boolean;
 }
@@ -480,11 +481,16 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
 
             Object.entries(anims).forEach(([assetId, anim]) => {
               const t = Math.min(1.0, (nowMs - anim.animStartMs) / 1000.0);
-              anim.currentLng = anim.startLng + (anim.targetLng - anim.startLng) * t;
-              anim.currentLat = anim.startLat + (anim.targetLat - anim.startLat) * t;
-
-              const diffBearing = ((anim.targetBearing - anim.startBearing + 540) % 360) - 180;
-              anim.currentBearing = anim.startBearing + diffBearing * t;
+              if (anim.path) {
+                const { point, bearing } = positionAlongPath(anim.path, t);
+                anim.currentLat = point[0];
+                anim.currentLng = point[1];
+                anim.currentBearing = bearing;
+              } else {
+                anim.currentLng = anim.targetLng;
+                anim.currentLat = anim.targetLat;
+                anim.currentBearing = anim.targetBearing;
+              }
               const labelMarker = vehicleLabelsRef.current[assetId];
               if (labelMarker) {
                 labelMarker.setLngLat([anim.currentLng, anim.currentLat]);
@@ -835,14 +841,28 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
           targetLat,
           targetBearing,
           animStartMs: performance.now(),
+          path: null,
           statusColor,
           isSelected,
         };
       } else {
         const st = animStatesRef.current[assetId];
         if (st.targetLng !== targetLng || st.targetLat !== targetLat) {
-          st.startLng = st.currentLng;
-          st.startLat = st.currentLat;
+          // Only animate when the update includes every traversed vertex and
+          // starts at the preceding telemetry sample. Otherwise snap rather
+          // than inventing a straight line across a block.
+          const rawPath = loc?.traversed_path;
+          const path = Array.isArray(rawPath) && rawPath.length >= 2
+            ? rawPath.map(p => Array.isArray(p) && p.length === 2 ? sanitizeLatLng(p[0], p[1]) : null)
+            : [];
+          const valid = path.length >= 2 && path.every((p): p is LatLng => p !== null)
+            && haversineKm(path[0]!, [st.targetLat, st.targetLng]) < 0.002
+            && haversineKm(path[path.length - 1]!, [targetLat, targetLng]) < 0.002;
+          st.path = valid ? path as LatLng[] : null;
+          st.startLat = valid ? path[0]![0] : targetLat;
+          st.startLng = valid ? path[0]![1] : targetLng;
+          st.currentLat = st.startLat;
+          st.currentLng = st.startLng;
           st.startBearing = st.currentBearing;
           st.targetLng = targetLng;
           st.targetLat = targetLat;
@@ -1069,6 +1089,10 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
     if (detourCoords.length < 2) {
       setLayerData('route-detour', layerFeatures('detour'));
       lastDetourKeyRef.current = '';
+      if (detourAnimFrameRef.current) {
+        cancelAnimationFrame(detourAnimFrameRef.current);
+        detourAnimFrameRef.current = null;
+      }
       if (contCoords.length >= 2) {
         startBranchFlow();
       } else {
@@ -1080,7 +1104,14 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
     // The charging branch flows (marching ants) while it is on screen.
     startBranchFlow();
 
-    const currentDetourKey = `${selectedAssetId}:${detourCoords.length}:${detourCoords[0][0]}:${detourCoords[detourCoords.length - 1][0]}`;
+    // Key the growth animation strictly by the charging hub endpoint, NOT the
+    // vehicle's moving coordinate. This prevents the animation from restarting
+    // every second as the vehicle drives along the detour.
+    const detourEnd = detourCoords[detourCoords.length - 1];
+    const currentDetourKey = detourEnd
+      ? `${selectedAssetId}:${detourEnd[0].toFixed(4)},${detourEnd[1].toFixed(4)}`
+      : `${selectedAssetId}:active`;
+
     if (currentDetourKey !== lastDetourKeyRef.current) {
       lastDetourKeyRef.current = currentDetourKey;
       if (detourAnimFrameRef.current) cancelAnimationFrame(detourAnimFrameRef.current);
@@ -1124,10 +1155,16 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
 
         if (progress < 1.0) {
           detourAnimFrameRef.current = requestAnimationFrame(animatePathGrowth);
+        } else {
+          detourAnimFrameRef.current = null;
         }
       };
 
       detourAnimFrameRef.current = requestAnimationFrame(animatePathGrowth);
+    } else if (!detourAnimFrameRef.current) {
+      // While driving along an existing detour, simply update the line coordinates
+      // directly so the road path trims smoothly behind the vehicle without animation restarting.
+      setLayerData('route-detour', layerFeatures('detour'));
     }
   }, [selectedAssetId, polylines, previewPolylines]);
 

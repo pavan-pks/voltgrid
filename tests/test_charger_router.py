@@ -125,6 +125,67 @@ class TestStreetRouteCache:
             cache.clear()
 
 
+    def test_path_locking_reuses_fixed_route(self):
+        charger_router.clear_locked_routes()
+        res1 = build_split_polylines(
+            current_lat=CORRIDOR[0][0],
+            current_lon=CORRIDOR[0][1],
+            effective_range_km=100.0,
+            remaining_corridor_waypoints=CORRIDOR,
+            asset_id="EV_041",
+        )
+        assert len(res1["reachable"]["coordinates"]) == len(CORRIDOR)
+        # Advance vehicle along segment 0 to midway
+        mid_lat = (CORRIDOR[0][0] + CORRIDOR[1][0]) / 2.0
+        mid_lon = (CORRIDOR[0][1] + CORRIDOR[1][1]) / 2.0
+        res2 = build_split_polylines(
+            current_lat=mid_lat,
+            current_lon=mid_lon,
+            effective_range_km=100.0,
+            remaining_corridor_waypoints=[],  # empty corridor wps: must reuse locked path!
+            asset_id="EV_041",
+        )
+        coords = res2["reachable"]["coordinates"]
+        assert coords[0] == (mid_lat, mid_lon)
+        # Remaining forward waypoints match CORRIDOR[1:] exactly
+        assert coords[1:] == CORRIDOR[1:]
+        charger_router.clear_locked_routes()
+
+    def test_detour_locking_keeps_same_route(self):
+        charger_router.clear_locked_routes()
+        hub = {"hub_id": "HUB_ECITY", "name": "Electronic City", "latitude": 12.8399, "longitude": 77.6770}
+        res1 = build_split_polylines(
+            current_lat=12.9100,
+            current_lon=77.6200,
+            effective_range_km=50.0,
+            remaining_corridor_waypoints=CORRIDOR,
+            recommended_hub=hub,
+            asset_id="EV_042",
+        )
+        detour1 = res1["detour"]["coordinates"]
+        assert len(detour1) >= 2
+        # Slight position advance
+        res2 = build_split_polylines(
+            current_lat=detour1[1][0],
+            current_lon=detour1[1][1],
+            effective_range_km=50.0,
+            remaining_corridor_waypoints=CORRIDOR,
+            recommended_hub=hub,
+            asset_id="EV_042",
+        )
+        detour2 = res2["detour"]["coordinates"]
+        # Detour is sliced ahead along the same locked path, destination matches hub
+        assert detour2[-1] == detour1[-1]
+        assert len(detour2) == len(detour1) - 1
+        charger_router.clear_locked_routes()
+
+
 def test_haversine_shared_helper():
     assert haversine_km(12.0, 77.0, 12.0, 77.0) == 0.0
     assert haversine_km(12.0, 77.0, 13.0, 77.0) == haversine_km(13.0, 77.0, 12.0, 77.0)
+
+
+def test_slice_path_preserves_nearby_turn():
+    path = [(12.95, 77.60), (12.9501, 77.60), (12.9501, 77.601)]
+    result = charger_router.slice_path_ahead(12.95005, 77.60, path)
+    assert result[1:] == path[1:]

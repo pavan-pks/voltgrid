@@ -201,7 +201,7 @@ export const App: React.FC = () => {
     if (!selectedAssetId) return;
     const id = window.setInterval(() => {
       fetchVehicleDetail(selectedAssetId, previewHubRef.current ?? undefined);
-    }, 3000);
+    }, 1000);
     return () => window.clearInterval(id);
   }, [selectedAssetId, fetchVehicleDetail]);
 

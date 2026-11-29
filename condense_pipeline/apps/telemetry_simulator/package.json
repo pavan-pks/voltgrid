@@ -1,0 +1,13 @@
+{
+  "name": "voltgrid-telemetry-simulator",
+  "version": "1.0.0",
+  "private": true,
+  "description": "VoltGrid EV Fleet 1 Hz Telemetry Generator for Condense Input",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "kafkajs": "^2.2.4"
+  }
+}

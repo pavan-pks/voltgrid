@@ -185,7 +185,14 @@ def get_vehicle_detail(asset_id: str, hub_id: Optional[str] = None) -> Dict[str,
     )
 
     fleet_state = str(telemetry.get("fleet_state") or "")
-    is_charging_leg = fleet_state in ("REROUTING", "CHARGING")
+    charging_info = telemetry.get("charging") or {}
+    is_charging_leg = (
+        fleet_state in ("REROUTING", "CHARGING")
+        or bool(charging_info.get("is_rerouting"))
+        or bool(charging_info.get("is_charging"))
+        or bool(charging_info.get("target_hub_id"))
+        or bool(charging_info.get("charging_station_id"))
+    )
 
     # ---- Optimal door-to-door journey (Dijkstra with charging stops) ------
     # Scans the whole trip and inserts charging stops where the pack cannot
@@ -249,6 +256,15 @@ def get_vehicle_detail(asset_id: str, hub_id: Optional[str] = None) -> Dict[str,
         )
     elif is_charging_leg and active_hub_id:
         recommended_hub = next((h for h in scored_hubs if h["hub_id"] == active_hub_id), None)
+        if not recommended_hub:
+            hub_obj = CHARGING_HUBS_BY_ID.get(active_hub_id)
+            if hub_obj:
+                recommended_hub = {
+                    "hub_id": hub_obj.hub_id,
+                    "name": hub_obj.name,
+                    "latitude": hub_obj.latitude,
+                    "longitude": hub_obj.longitude,
+                }
     else:
         # Unknown target hub: never fabricate one — a detour drawn to the wrong
         # hub is worse than no detour at all.
@@ -260,6 +276,7 @@ def get_vehicle_detail(asset_id: str, hub_id: Optional[str] = None) -> Dict[str,
         effective_range_km=effective_range,
         remaining_corridor_waypoints=remaining_wps,
         recommended_hub=recommended_hub,
+        asset_id=asset_id,
     )
 
     if is_charging_leg and not hub_id:
@@ -411,13 +428,33 @@ def post_reroute(payload: RerouteRequest) -> Dict[str, Any]:
     if target_hub_id not in CHARGING_HUBS_BY_ID:
         raise HTTPException(status_code=404, detail=f"Charging hub '{payload.target_hub_id}' not found.")
 
+    primary_hub = CHARGING_HUBS_BY_ID[target_hub_id]
+    primary_hub_id = primary_hub.hub_id
+
     published, cmd = dispatch_reroute(
         asset_id=asset_id,
-        target_hub_id=target_hub_id,
+        target_hub_id=primary_hub_id,
         reason=payload.reason or "Operator approved charger reroute",
     )
     if not published:
         raise HTTPException(status_code=503, detail="Failed to publish REROUTE_TO_CHARGER command to Kafka.")
+
+    # Immediately mark vehicle as rerouting in local memory so UI responds with zero lag
+    from backend.kafka_consumer import fleet_state, state_lock
+    with state_lock:
+        if asset_id in fleet_state:
+            rec = fleet_state[asset_id]
+            rec["fleet_state"] = "REROUTING"
+            if "charging" not in rec or not isinstance(rec["charging"], dict):
+                rec["charging"] = {}
+            rec["charging"]["is_rerouting"] = True
+            rec["charging"]["target_hub_id"] = primary_hub_id
+            rec["charging"]["charging_station_id"] = primary_hub_id
+            ws_manager.broadcast_sync({
+                "type": "telemetry",
+                "asset_id": asset_id,
+                "data": rec,
+            })
     return {
         "status": "dispatched",
         "command": cmd,

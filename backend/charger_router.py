@@ -35,6 +35,63 @@ if _REAL_ROUTES_PATH.exists():
 _STREET_ROUTE_CACHE_MAX: int = 512
 _STREET_ROUTE_CACHE: "OrderedDict[Tuple[float, float, float, float], List[Waypoint]]" = OrderedDict()
 
+# In-memory locked route store per vehicle (guarantees a fixed path is strictly followed without alternate routes)
+_LOCKED_CORRIDORS: Dict[str, Dict[str, Any]] = {}
+_LOCKED_DETOURS: Dict[str, Dict[str, Any]] = {}
+
+
+def clear_locked_routes(asset_id: Optional[str] = None) -> None:
+    """Clear path locks for a specific asset or all assets when resetting."""
+    if asset_id:
+        _LOCKED_CORRIDORS.pop(asset_id, None)
+        _LOCKED_DETOURS.pop(asset_id, None)
+    else:
+        _LOCKED_CORRIDORS.clear()
+        _LOCKED_DETOURS.clear()
+
+
+def slice_path_ahead(
+    current_lat: float,
+    current_lon: float,
+    path: List[Waypoint],
+) -> List[Waypoint]:
+    """Slice a fixed polyline ahead of the vehicle without re-routing or hopping paths.
+
+    Finds the closest road segment (P_i, P_{i+1}) on the path to the vehicle's
+    current coordinates using vector projection, and returns:
+    [(current_lat, current_lon)] + remaining waypoints ahead.
+    """
+    if not path or len(path) < 2:
+        return [(current_lat, current_lon)]
+
+    best_seg_idx = -1
+    best_dist = float("inf")
+    for i in range(len(path) - 1):
+        p1 = path[i]
+        p2 = path[i + 1]
+        dx = p2[0] - p1[0]
+        dy = p2[1] - p1[1]
+        denom = dx * dx + dy * dy
+        if denom > 1e-12:
+            t = max(0.0, min(1.0, ((current_lat - p1[0]) * dx + (current_lon - p1[1]) * dy) / denom))
+            proj_lat = p1[0] + t * dx
+            proj_lon = p1[1] + t * dy
+        else:
+            proj_lat, proj_lon = p1[0], p1[1]
+        dist = haversine_km(current_lat, current_lon, proj_lat, proj_lon)
+        if dist < best_dist:
+            best_dist = dist
+            best_seg_idx = i
+
+    if best_seg_idx >= 0:
+        next_idx = best_seg_idx + 1
+        if path[next_idx] == (current_lat, current_lon) and next_idx + 1 < len(path):
+            next_idx += 1
+        return [(current_lat, current_lon)] + list(path[next_idx:])
+    return [(current_lat, current_lon)] + list(path[1:])
+
+
+
 
 def _cache_get(key: Tuple[float, float, float, float]) -> Optional[List[Waypoint]]:
     """LRU get: return cached route and mark it as most recently used."""
@@ -81,7 +138,29 @@ def get_osrm_street_route(lat1: float, lon1: float, lat2: float, lon2: float) ->
     if cached is not None:
         return cached
 
-    # Check if this query matches pre-cached detours in real_blr_routes.json
+    # 1. Check exact or snapped pre-cached street routes from real_blr_routes.json
+    street_routes = _CACHED_ROUTES.get("street_routes", {})
+    exact_key = f"{lat1:.4f},{lon1:.4f}_{lat2:.4f},{lon2:.4f}"
+    if exact_key in street_routes:
+        res = [tuple(p) for p in street_routes[exact_key]]
+        _cache_put(key, res)
+        return res
+
+    best_match = None
+    best_dist = 0.85
+    for _, pts in street_routes.items():
+        if pts and len(pts) >= 2:
+            d_start = haversine_km(lat1, lon1, pts[0][0], pts[0][1])
+            d_end = haversine_km(lat2, lon2, pts[-1][0], pts[-1][1])
+            if d_start < best_dist and d_end < best_dist:
+                best_match = pts
+                best_dist = max(d_start, d_end)
+    if best_match is not None:
+        res = [(lat1, lon1)] + [tuple(p) for p in best_match] + [(lat2, lon2)]
+        _cache_put(key, res)
+        return res
+
+    # 2. Check if this query matches pre-cached detours in real_blr_routes.json
     detours = _CACHED_ROUTES.get("detours", {})
     for _, pts in detours.items():
         if pts and haversine_km(lat1, lon1, pts[0][0], pts[0][1]) < 0.6 and haversine_km(lat2, lon2, pts[-1][0], pts[-1][1]) < 0.6:
@@ -89,11 +168,11 @@ def get_osrm_street_route(lat1: float, lon1: float, lat2: float, lon2: float) ->
             _cache_put(key, res)
             return res
 
-    # Query OSRM public API
+    # 3. Query OSRM public API
     try:
         url = f"https://router.project-osrm.org/route/v1/driving/{lon1},{lat1};{lon2},{lat2}?overview=full&geometries=geojson"
         req = urllib.request.Request(url, headers={"User-Agent": "VoltGrid/1.0"})
-        with urllib.request.urlopen(req, timeout=1.5) as resp:
+        with urllib.request.urlopen(req, timeout=2.5) as resp:
             data = json.loads(resp.read().decode())
             if data.get("code") == "Ok" and data.get("routes"):
                 raw = data["routes"][0]["geometry"]["coordinates"]
@@ -229,8 +308,12 @@ def build_split_polylines(
     effective_range_km: float,
     remaining_corridor_waypoints: List[Waypoint],
     recommended_hub: Optional[Dict[str, Any]] = None,
+    asset_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Generate 100% turn-by-turn road geometry following real Bengaluru streets:
+    """Generate 100% turn-by-turn road geometry following real Bengaluru streets.
+
+    Once a route or detour path is established, it is locked per vehicle so the van
+    strictly follows that fixed path without dynamic jumping or alternative paths.
 
     - reachable: #2563EB (blue)
     - shortfall: #94A3B8 (grey dashed)
@@ -238,37 +321,41 @@ def build_split_polylines(
     - continuation: #16A34A (green road line from hub to destination)
     """
     if not remaining_corridor_waypoints:
-        remaining_corridor_waypoints = [(current_lat, current_lon)]
+        if asset_id and asset_id in _LOCKED_CORRIDORS:
+            dest_lat, dest_lon = _LOCKED_CORRIDORS[asset_id]["dest"]
+        else:
+            dest_lat, dest_lon = current_lat, current_lon
+    else:
+        dest_lat, dest_lon = remaining_corridor_waypoints[-1]
 
-    dest_lat, dest_lon = remaining_corridor_waypoints[-1]
-
-    # 1. Slice the exact pre-computed route from the nearest point ahead of the
-    #    vehicle so the rendered route and vehicle position match road-for-road,
-    #    falling back to OSRM if off-route.
+    # 1. Fixed route handling: reuse locked path if available, or lock current corridor
     main_street_path: List[Waypoint] = []
-    if len(remaining_corridor_waypoints) >= 2:
-        nearest_idx = min(
-            range(len(remaining_corridor_waypoints)),
-            key=lambda i: haversine_km(
-                current_lat,
-                current_lon,
-                remaining_corridor_waypoints[i][0],
-                remaining_corridor_waypoints[i][1],
-            ),
-        )
-        nearest_dist = haversine_km(
-            current_lat,
-            current_lon,
-            remaining_corridor_waypoints[nearest_idx][0],
-            remaining_corridor_waypoints[nearest_idx][1],
-        )
-        if nearest_dist <= 0.6:
-            main_street_path = [(current_lat, current_lon)] + list(
-                remaining_corridor_waypoints[nearest_idx + 1 :]
-            )
+    if asset_id and asset_id in _LOCKED_CORRIDORS:
+        locked = _LOCKED_CORRIDORS[asset_id]
+        locked_dest = locked.get("dest")
+        if (
+            locked_dest
+            and haversine_km(dest_lat, dest_lon, locked_dest[0], locked_dest[1]) <= 0.6
+            and len(locked.get("path", [])) >= 2
+        ):
+            main_street_path = slice_path_ahead(current_lat, current_lon, locked["path"])
 
-    if len(main_street_path) < 2:
-        main_street_path = get_osrm_street_route(current_lat, current_lon, dest_lat, dest_lon)
+    if not main_street_path or len(main_street_path) < 2:
+        if len(remaining_corridor_waypoints) >= 2:
+            main_street_path = slice_path_ahead(current_lat, current_lon, remaining_corridor_waypoints)
+            if asset_id:
+                _LOCKED_CORRIDORS[asset_id] = {
+                    "dest": (dest_lat, dest_lon),
+                    "path": list(remaining_corridor_waypoints),
+                }
+        else:
+            main_street_path = get_osrm_street_route(current_lat, current_lon, dest_lat, dest_lon)
+            if asset_id and len(main_street_path) >= 2:
+                _LOCKED_CORRIDORS[asset_id] = {
+                    "dest": (dest_lat, dest_lon),
+                    "path": list(main_street_path),
+                }
+
     if not main_street_path or len(main_street_path) < 2:
         main_street_path = [(current_lat, current_lon), (dest_lat, dest_lon)]
 
@@ -301,20 +388,29 @@ def build_split_polylines(
         else:
             shortfall_pts.append(p2)
 
-    # 3. Detour & continuation segments following exact street paths
+    # 3. Detour & continuation segments following fixed street paths (locked to prevent alternate flapping)
     detour_pts: List[Waypoint] = []
     continuation_pts: List[Waypoint] = []
 
     if recommended_hub:
         hub_lat = recommended_hub["latitude"]
         hub_lon = recommended_hub["longitude"]
+        hub_id = str(recommended_hub.get("hub_id") or f"{hub_lat:.4f},{hub_lon:.4f}")
 
-        # Exact street detour from current location to charging hub
-        detour_pts = get_osrm_street_route(current_lat, current_lon, hub_lat, hub_lon)
-
-        # Exact street continuation from charging hub to mission destination
-        if (hub_lat, hub_lon) != (dest_lat, dest_lon):
-            continuation_pts = get_osrm_street_route(hub_lat, hub_lon, dest_lat, dest_lon)
+        # Check if detour to this hub is already locked for this vehicle
+        if asset_id and asset_id in _LOCKED_DETOURS and _LOCKED_DETOURS[asset_id].get("hub_id") == hub_id:
+            detour_pts = slice_path_ahead(current_lat, current_lon, _LOCKED_DETOURS[asset_id]["path"])
+            continuation_pts = _LOCKED_DETOURS[asset_id].get("continuation", [])
+        else:
+            detour_pts = get_osrm_street_route(current_lat, current_lon, hub_lat, hub_lon)
+            if (hub_lat, hub_lon) != (dest_lat, dest_lon):
+                continuation_pts = get_osrm_street_route(hub_lat, hub_lon, dest_lat, dest_lon)
+            if asset_id and len(detour_pts) >= 2:
+                _LOCKED_DETOURS[asset_id] = {
+                    "hub_id": hub_id,
+                    "path": list(detour_pts),
+                    "continuation": list(continuation_pts),
+                }
 
     return {
         "reachable": {"color": "#2563EB", "coordinates": reachable_pts},

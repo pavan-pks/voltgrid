@@ -215,6 +215,20 @@ def normalize_ev_payload(raw: Any) -> dict[str, Any] | None:
         "heading_deg": round(heading_deg % 360.0, 1),
         "remaining_route_km": round(remaining_route_km, 2),
     }
+    # Optional simulator geometry for the movement since the previous sample.
+    # Reject the entire path if any point is malformed; never bridge missing vertices.
+    path = location.get("traversed_path")
+    if isinstance(path, list) and 2 <= len(path) <= 2048:
+        points = []
+        for point in path:
+            if not isinstance(point, (list, tuple)) or len(point) != 2:
+                break
+            lat, lon = _as_finite_float(point[0]), _as_finite_float(point[1])
+            if lat is None or lon is None or not (12.8 <= lat <= 13.2 and 77.45 <= lon <= 77.8):
+                break
+            points.append([round(lat, 6), round(lon, 6)])
+        else:
+            normalized_location["traversed_path"] = points
     if mission_count is not None:
         normalized_location["mission_count"] = int(mission_count)
     if dest_lat is not None and dest_lon is not None:
