@@ -132,7 +132,7 @@ npx tsc --noEmit          # strict typecheck
 
 | Real | Simulated |
 | --- | --- |
-| Kafka + Condense stream pipeline, FastAPI/WebSocket dispatch, Autopilot decision model, Dijkstra journey planner, OSRM street geometry, Bengaluru corridors & hub coordinates | Tata Nexon EV battery discharge (12×–18× demo pacing), thermal stress scenarios, DC fast-charge sessions (health-aware targets, thermal gate), chained delivery missions |
+| Kafka + Condense stream pipeline, FastAPI/WebSocket dispatch, Autopilot decision model, Dijkstra journey planner, OSRM street geometry + offline street graph (BMTC bus-route chains), Bengaluru corridors & hub coordinates | Tata Nexon EV battery discharge (8× demo pacing), thermal stress scenarios, DC fast-charge sessions (health-aware targets, thermal gate), chained delivery missions |
 
 **Attributions** — 3D models: procedural Three.js geometry. Map tiles: Carto / OpenStreetMap. Routing: OSRM.
 

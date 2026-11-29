@@ -772,11 +772,13 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                       Five vehicles (<span className="font-mono">EV_041</span>–
                       <span className="font-mono">EV_045</span>) drive OSRM street routes across
                       Silk Board–Whitefield, Old Madras Road, Bellary Road, Hosur Road, and
-                      Koramangala–Bellandur, at 12× demo pacing. Each van emits 1 Hz{' '}
+                      Koramangala–Bellandur, at 8× demo pacing. Each van emits 1 Hz{' '}
                       <span className="font-mono">ev_battery_telemetry</span> (
                       <span className="font-mono">v1.0</span>) messages. When a delivery is
                       completed the next mission starts from the delivery spot, heading to a new
-                      drop across the city.
+                      drop across the city. Chained missions route over an offline street graph
+                      (cached OSRM corridor geometry plus BMTC bus-route chains), so vans follow
+                      real streets even where the live routing API is unreachable.
                     </>
                   ),
                   note: 'For the operator: every van moves along real Bengaluru streets with realistic battery drain, and its live route — not a fixed corridor — is what the map draws.',
@@ -851,7 +853,7 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                       <div>
                         <div className="font-semibold text-ink mb-1">Simulated</div>
                         <p>
-                          Tata Nexon EV battery discharge at 12× demo pacing, thermal stress on
+                          Tata Nexon EV battery discharge at 8× demo pacing, thermal stress on
                           EV_042, low-SoC start on EV_044, DC fast-charging to health-aware targets
                           (capped at 80%, thermal-gated), and chained delivery missions across the
                           city.

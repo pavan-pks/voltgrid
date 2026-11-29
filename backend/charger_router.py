@@ -104,7 +104,20 @@ def get_osrm_street_route(lat1: float, lon1: float, lat2: float, lon2: float) ->
     except Exception as exc:
         logger.debug("OSRM query fell back to street interpolation: %s", exc)
 
-    # High-density fallback following natural street curvature (16 points)
+    # Offline street graph: route over the cached real road polylines so the
+    # vehicle still drives genuine streets when OSRM is unreachable.
+    try:
+        from simulator.street_network import street_route
+
+        res = street_route(lat1, lon1, lat2, lon2)
+        if len(res) >= 2:
+            out = [(round(p[0], 6), round(p[1], 6)) for p in res]
+            _cache_put(key, out)
+            return out
+    except Exception as exc:
+        logger.debug("Street-graph route failed: %s", exc)
+
+    # Last-resort fallback: high-density interpolation with natural curvature
     pts: List[Waypoint] = [(lat1, lon1)]
     for i in range(1, 16):
         frac = i / 16.0
