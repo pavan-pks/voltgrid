@@ -1077,6 +1077,14 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
           destDockMarkerRef.current.setLngLat([destPt[1], destPt[0]]);
         }
       }
+    } else {
+      // No known dock end (e.g. mid-reroute with no onward leg yet): remove the
+      // marker instead of leaving it stale at its previous position.
+      if (destDockMarkerRef.current) {
+        destDockMarkerRef.current.remove();
+        destDockMarkerRef.current = null;
+      }
+      destLngLatRef.current = null;
     }
 
     setLayerData('route-reachable', layerFeatures('reachable'));

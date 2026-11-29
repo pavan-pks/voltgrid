@@ -179,6 +179,26 @@ class TestStreetRouteCache:
         assert len(detour2) == len(detour1) - 1
         charger_router.clear_locked_routes()
 
+    def test_degenerate_hub_stub_is_not_drawn_as_delivery_leg(self):
+        # Route ends can be snapped hub points ~1 m off the raw hub coordinates.
+        # The hub→dest continuation must not become a 1 m stub ending at the hub
+        # (it put the delivery dock marker on top of the charging hub).
+        charger_router.clear_locked_routes()
+        hub = {"hub_id": "HUB_T", "name": "Test Hub", "latitude": 12.9000, "longitude": 77.6000}
+        snapped_hub_end = (12.900003, 77.600012)
+        wps = [(12.9100, 77.6100), (12.9050, 77.6050), snapped_hub_end]
+        res = build_split_polylines(
+            current_lat=12.9100,
+            current_lon=77.6100,
+            effective_range_km=100.0,
+            remaining_corridor_waypoints=wps,
+            recommended_hub=hub,
+            asset_id="EV_T9",
+        )
+        assert res["continuation"]["coordinates"] == []
+        assert len(res["detour"]["coordinates"]) >= 2
+        charger_router.clear_locked_routes()
+
 
 def test_haversine_shared_helper():
     assert haversine_km(12.0, 77.0, 12.0, 77.0) == 0.0

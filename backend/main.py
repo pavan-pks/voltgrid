@@ -19,6 +19,7 @@ from backend.charger_router import (
     CHARGING_HUBS_BY_ID,
     build_split_polylines,
     get_osrm_street_route,
+    haversine_km,
     score_hubs_for_vehicle,
 )
 from backend.kafka_consumer import (
@@ -295,21 +296,28 @@ def get_vehicle_detail(asset_id: str, hub_id: Optional[str] = None) -> Dict[str,
         # the destination and skips hub -> dock. Compute it from the real mission
         # destination instead.
         cont_path = polylines["continuation"]["coordinates"]
-        if len(cont_path) < 2 and corridor_dest is not None:
-            hub_pt: Optional[tuple] = None
-            if active_hub_id:
-                hub = CHARGING_HUBS_BY_ID.get(active_hub_id)
-                if hub is not None:
-                    hub_pt = (float(hub.latitude), float(hub.longitude))
-            if hub_pt is None and len(detour_path) >= 2:
-                hub_pt = (float(detour_path[-1][0]), float(detour_path[-1][1]))
-            if hub_pt is not None and (
-                abs(hub_pt[0] - corridor_dest[0]) > 1e-4 or abs(hub_pt[1] - corridor_dest[1]) > 1e-4
-            ):
-                try:
-                    cont_path = get_osrm_street_route(hub_pt[0], hub_pt[1], corridor_dest[0], corridor_dest[1])
-                except Exception:
-                    cont_path = [hub_pt, (float(corridor_dest[0]), float(corridor_dest[1]))]
+        hub_pt: Optional[tuple] = None
+        if active_hub_id:
+            hub = CHARGING_HUBS_BY_ID.get(active_hub_id)
+            if hub is not None:
+                hub_pt = (float(hub.latitude), float(hub.longitude))
+        if hub_pt is None and len(detour_path) >= 2:
+            hub_pt = (float(detour_path[-1][0]), float(detour_path[-1][1]))
+        # Drop degenerate continuation stubs that end back at the hub: snapped
+        # route endpoints can sit ~1 m off the raw hub coordinates, and such a
+        # stub was drawn as the delivery leg — putting the delivery dock marker
+        # on top of the hub.
+        if cont_path and hub_pt is not None and (
+            haversine_km(cont_path[-1][0], cont_path[-1][1], hub_pt[0], hub_pt[1]) <= 0.03
+        ):
+            cont_path = []
+        if len(cont_path) < 2 and corridor_dest is not None and hub_pt is not None and (
+            haversine_km(hub_pt[0], hub_pt[1], corridor_dest[0], corridor_dest[1]) > 0.03
+        ):
+            try:
+                cont_path = get_osrm_street_route(hub_pt[0], hub_pt[1], corridor_dest[0], corridor_dest[1])
+            except Exception:
+                cont_path = [hub_pt, (float(corridor_dest[0]), float(corridor_dest[1]))]
 
         polylines = {
             "reachable": {"color": "#2563EB", "coordinates": []},
