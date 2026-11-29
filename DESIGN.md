@@ -1,22 +1,24 @@
-# VoltGrid Design Specification (Swiss Minimal)
+# VoltGrid Design Specification (Modern SaaS)
 
 ## Aesthetic Direction
-- Minimal, Swiss/International-Typographic-Style operational console: strong grid, flat surfaces, hairline structure, tight typographic hierarchy, and one accent color.
-- Light and dark mode, both first-class. The theme is driven by CSS custom properties (`--canvas`, `--surface`, `--ink`, ...) exposed to Tailwind as semantic utilities (`bg-surface`, `text-ink`, `border-line`). Components must never hardcode hex colors.
-- Anti-slop rules: zero drop shadows, zero glassmorphism/backdrop-blur, zero gradients, zero decorative pill badges, zero emojis anywhere in UI copy or labels.
+- Modern SaaS product aesthetic — futuristic and polished like a top-tier developer product: soft depth, glassy chrome, gradient brand accents, generous radii, and strong typographic hierarchy. Think Linear / Vercel-grade polish applied to an operations console.
+- Light and dark mode, both first-class. The theme is driven by CSS custom properties (`--canvas`, `--surface`, `--ink`, `--grad-brand`, `--shadow-*`, ...) exposed to Tailwind as semantic utilities (`bg-surface`, `text-ink`, `border-line`, `shadow-card`). Components must never hardcode hex colors.
+- Depth system: `shadow-card` for panels and cards, `shadow-panel`/`shadow-lift` for floating elements, `shadow-glow` for primary actions. The top bar and floating chips use `vg-glass` (backdrop blur). Gradient usage is reserved for the brand mark, hero headline accents (`vg-gradient-text`), primary buttons (`vg-btn-primary`), and progress fills — never behind body text or as callout boxes.
+- Anti-slop rules still hold: zero emojis anywhere in UI copy or labels, no pulsing/glowing status badges, no marketing prose in operational surfaces, no tinted callout boxes. Beauty comes from craft — spacing, type, depth, motion — not decoration.
 - Plain, predictable language and controls: text labels over icons-only chrome, obvious affordances, no novelty interactions.
 
 ## Theme Tokens
 | Token | Light | Dark | Role |
 | --- | --- | --- | --- |
-| `canvas` | `#F6F6F4` | `#101013` | App canvas |
-| `surface` | `#FFFFFF` | `#18181C` | Elevated panels |
-| `surface-2` | `#EFEFEC` | `#212126` | Subtle secondary surface / hover |
-| `line` | `#E2E2DE` | `#2C2C33` | Hairline borders |
-| `ink` | `#141416` | `#F0F0F2` | Primary text |
-| `ink-2` | `#55555D` | `#A8A8B1` | Secondary text |
-| `ink-3` | `#8B8B93` | `#75757F` | Muted labels |
-| `accent` | `#2563EB` | `#7AA5FF` | Single accent (links, selection, focus) |
+| `canvas` | `#F6F7FB` | `#0A0E1C` | App canvas |
+| `surface` | `#FFFFFF` | `#11172B` | Elevated panels |
+| `surface-2` | `#EEF1F7` | `#1A2239` | Subtle secondary surface / hover |
+| `line` | `#E2E6F0` | `#26314F` | Hairline borders |
+| `ink` | `#0E1526` | `#EDF1FB` | Primary text |
+| `ink-2` | `#4B5872` | `#9FADC9` | Secondary text |
+| `ink-3` | `#8C97AD` | `#6B7897` | Muted labels |
+| `accent` | `#2563EB` | `#6EA3FF` | Primary accent (links, selection, focus) |
+| `accent-2` | `#7C3AED` | `#A78BFA` | Gradient partner for brand accents |
 | `ok` / `warn` / `bad` | `#16A34A` / `#D97706` / `#DC2626` | `#4ADE80` / `#FBBF24` / `#F87171` | Semantic status |
 
 Route polyline colors are contract values delivered by the backend and stay fixed in both themes:

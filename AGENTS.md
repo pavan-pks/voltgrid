@@ -14,7 +14,7 @@ VoltGrid is a real-time EV fleet telemetry and charging-dispatch platform built 
 - Keep Condense connector count strictly within the 10-connector workspace limit.
 
 ## Code & UI Standards
-- Follow `DESIGN.md` strictly: Swiss minimal console with first-class light and dark mode, driven by CSS custom-property design tokens (`canvas`, `surface`, `line`, `ink`, `accent`, `ok`, `warn`, `bad`) exposed as Tailwind semantic utilities. Never hardcode hex colors in components.
+- Follow `DESIGN.md` strictly: modern SaaS console (polished, futuristic, product-grade depth) with first-class light and dark mode, driven by CSS custom-property design tokens (`canvas`, `surface`, `line`, `ink`, `accent`, `grad-brand`, `shadow-*`) exposed as Tailwind semantic utilities. Never hardcode hex colors in components. No emojis in UI.
 - Anti-slop rules: zero drop shadows, zero glassmorphism, zero gradients, zero decorative pill badges, zero emojis in UI copy or code comments/logs.
 - Use `Plus Jakarta Sans` for UI text and `JetBrains Mono` with `font-variant-numeric: tabular-nums` for telemetry numbers. Uppercase micro-labels use `0.08em`+ tracking.
 - Keep route polylines hidden until a vehicle is selected; render reachable (`#2563EB`), shortfall (`#94A3B8`), charger detour (`#D97706`), and continuation (`#16A34A`) cleanly (fixed contract colors in both themes).

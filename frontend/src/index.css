@@ -1,5 +1,5 @@
 /**
- * Design tokens for the VoltGrid console (Swiss/minimal, light + dark).
+ * Design tokens for the VoltGrid console (modern SaaS, light + dark).
  *
  * Colors are exposed to Tailwind as semantic names (bg-surface, text-ink, ...)
  * so components never hardcode hex values. Route polyline colors are defined
@@ -11,36 +11,54 @@
 @tailwind utilities;
 
 :root {
-  --canvas: #f6f6f4;
+  --canvas: #f6f7fb;
   --surface: #ffffff;
-  --surface-2: #efefec;
-  --line: #e2e2de;
-  --line-strong: #c8c8c2;
-  --ink: #141416;
-  --ink-2: #55555d;
-  --ink-3: #8b8b93;
+  --surface-2: #eef1f7;
+  --line: #e2e6f0;
+  --line-strong: #c6cede;
+  --ink: #0e1526;
+  --ink-2: #4b5872;
+  --ink-3: #8c97ad;
   --accent: #2563eb;
-  --accent-soft: #eef3fe;
+  --accent-2: #7c3aed;
+  --accent-soft: #eaf0ff;
   --ok: #16a34a;
   --warn: #d97706;
   --bad: #dc2626;
+
+  --grad-brand: linear-gradient(120deg, #2563eb 0%, #6d5cf6 55%, #8b5cf6 100%);
+  --grad-ink: linear-gradient(180deg, #0e1526 0%, #39466b 140%);
+  --glass: rgba(255, 255, 255, 0.78);
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px rgba(15, 23, 42, 0.05);
+  --shadow-panel: 0 2px 6px rgba(15, 23, 42, 0.05), 0 18px 44px rgba(15, 23, 42, 0.09);
+  --shadow-lift: 0 4px 12px rgba(15, 23, 42, 0.08), 0 24px 64px rgba(15, 23, 42, 0.14);
+  --shadow-glow: 0 10px 34px rgba(37, 99, 235, 0.28);
   color-scheme: light;
 }
 
 :root[data-theme='dark'] {
-  --canvas: #101013;
-  --surface: #18181c;
-  --surface-2: #212126;
-  --line: #2c2c33;
-  --line-strong: #3f3f48;
-  --ink: #f0f0f2;
-  --ink-2: #a8a8b1;
-  --ink-3: #75757f;
-  --accent: #7aa5ff;
-  --accent-soft: #1b2233;
+  --canvas: #0a0e1c;
+  --surface: #11172b;
+  --surface-2: #1a2239;
+  --line: #26314f;
+  --line-strong: #3a486e;
+  --ink: #edf1fb;
+  --ink-2: #9fadc9;
+  --ink-3: #6b7897;
+  --accent: #6ea3ff;
+  --accent-2: #a78bfa;
+  --accent-soft: #17223d;
   --ok: #4ade80;
   --warn: #fbbf24;
   --bad: #f87171;
+
+  --grad-brand: linear-gradient(120deg, #4d8dff 0%, #7c6cf8 55%, #a78bfa 100%);
+  --grad-ink: linear-gradient(180deg, #edf1fb 0%, #a8b6d6 160%);
+  --glass: rgba(17, 23, 43, 0.72);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 6px 20px rgba(0, 0, 0, 0.35);
+  --shadow-panel: 0 2px 6px rgba(0, 0, 0, 0.4), 0 22px 52px rgba(0, 0, 0, 0.5);
+  --shadow-lift: 0 6px 16px rgba(0, 0, 0, 0.45), 0 28px 72px rgba(0, 0, 0, 0.6);
+  --shadow-glow: 0 10px 38px rgba(88, 138, 255, 0.3);
   color-scheme: dark;
 }
 
@@ -59,13 +77,83 @@
 
   ::selection {
     background-color: var(--accent);
-    color: var(--surface);
+    color: #fff;
+  }
+
+  /* Thin, quiet scrollbars — SaaS default */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--ink-3) 38%, transparent);
+    border-radius: 8px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in srgb, var(--ink-3) 62%, transparent);
   }
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum";
+}
+
+/* --- Shared SaaS surfaces --------------------------------------------- */
+
+.vg-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow-card);
+}
+
+.vg-glass {
+  background: var(--glass);
+  backdrop-filter: blur(14px) saturate(1.25);
+  -webkit-backdrop-filter: blur(14px) saturate(1.25);
+}
+
+.vg-gradient-text {
+  background: var(--grad-brand);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.vg-btn-primary {
+  background: var(--grad-brand);
+  color: #fff;
+  box-shadow: var(--shadow-glow);
+  transition: transform 160ms ease, box-shadow 160ms ease, opacity 160ms ease;
+}
+.vg-btn-primary:hover {
+  transform: translateY(-1px);
+  opacity: 0.94;
+}
+.vg-btn-primary:active {
+  transform: translateY(0);
+}
+
+.vg-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.vg-eyebrow::before {
+  content: '';
+  width: 18px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--grad-brand);
 }
 
 /* Restrained pulse for critical status */
