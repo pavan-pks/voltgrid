@@ -41,6 +41,12 @@ alerts_history: Deque[Dict[str, Any]] = deque(maxlen=200)
 _consumer_thread: Optional[threading.Thread] = None
 _stop_event = threading.Event()
 
+# Set while the live Kafka stream is delivering fleet telemetry. The built-in
+# demo feed steps aside while this is set — two feeds writing the same asset
+# ids make vans jump between positions — and resumes automatically if the
+# consumer thread stops.
+kafka_live = threading.Event()
+
 
 def get_fleet_snapshot() -> List[Dict[str, Any]]:
     """Return a consistent copy of the latest telemetry records."""
@@ -152,6 +158,7 @@ def _consume_loop() -> None:
             asset_id = str(record.get("asset_id", "UNKNOWN")).strip()
 
             if topic == KAFKA_ENRICHED_TOPIC:
+                kafka_live.set()
                 with state_lock:
                     fleet_state[asset_id] = record
                 reconcile_active_alerts(asset_id, record)
@@ -179,6 +186,7 @@ def _consume_loop() -> None:
             logger.exception("Unexpected error in consumer loop: %s", exc)
             time.sleep(0.5)
 
+    kafka_live.clear()
     try:
         consumer.close()
         logger.info("Kafka consumer closed gracefully.")
