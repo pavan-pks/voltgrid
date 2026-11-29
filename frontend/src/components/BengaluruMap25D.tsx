@@ -230,7 +230,7 @@ function createDestinationDockHTML(): string {
         border:1.5px solid var(--accent);
         border-radius:4px;
         padding:3px 8px;
-        font-family:'Plus Jakarta Sans', sans-serif;
+        font-family:'Inter', sans-serif;
         font-size:10px;
         font-weight:700;
         display:flex;
@@ -256,7 +256,7 @@ function createChargingStationHTML(hubId: string, name: string, ports: number, p
         border:1.5px solid var(--ok);
         border-radius:4px;
         padding:2px 5px;
-        font-family:'Plus Jakarta Sans', sans-serif;
+        font-family:'Inter', sans-serif;
         font-size:9px;
         font-weight:700;
         display:flex;
@@ -530,7 +530,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
                 overlayScene!.add(mesh);
               }
               const hp = mapRef.current!.project([hub.longitude, hub.latitude]);
-              const hs = Math.max(0.85, Math.min(1.15, pixelScale * 0.72));
+              const hs = pixelScale * 1.0;
               mesh.position.set(hp.x, -hp.y, 0);
               mesh.scale.set(hs, hs, hs);
               mesh.rotation.x = -pitchRad;
@@ -540,7 +540,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
             const dest = destLngLatRef.current;
             if (dest) {
               const dp = mapRef.current!.project(dest);
-              const ds = Math.max(0.95, Math.min(1.25, pixelScale * 1.15));
+              const ds = pixelScale * 1.15;
               dockMesh.visible = true;
               dockMesh.position.set(dp.x, -dp.y, 0);
               dockMesh.scale.set(ds, ds, ds);
@@ -902,7 +902,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
           <span style="width:7px; height:7px; border-radius:50%; background:${statusColor}; display:inline-block;"></span>
           <span>${assetId}</span>
           <span style="color:${isSelected ? 'var(--accent)' : 'var(--accent)'};">${soc}%</span>
-          ${isSelected ? `<span style="font-family:'Plus Jakarta Sans', sans-serif; font-size:9px; color:var(--ink-2); font-weight:500;">· ${stateText}</span>` : ''}
+          ${isSelected ? `<span style="font-family:'Inter', sans-serif; font-size:9px; color:var(--ink-2); font-weight:500;">· ${stateText}</span>` : ''}
         </div>
       `;
     });
