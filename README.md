@@ -121,6 +121,29 @@ cd frontend && npm run dev                            # Vite dev server on :5173
 
 ---
 
+## Deploy on Render
+
+The repo ships with a multi-stage `Dockerfile` (builds the React console, then
+serves API + WebSocket + simulator from one process) and a `render.yaml`
+Blueprint. WebSocket support is native on Render.
+
+1. Push this repo to GitHub.
+2. On [dashboard.render.com](https://dashboard.render.com): **New → Web
+   Service**, connect the repo. Render detects the Dockerfile automatically
+   (or use **New → Blueprint** and pick the repo for `render.yaml`).
+3. Keep the defaults: instance type **Free** works for testing; switch to
+   **Starter ($7/mo)** for an always-on instance during demos and judging
+   (Free spins down after inactivity and cold-starts in ~40 s).
+4. Health check path: `/health` (already set in `render.yaml`).
+5. Deploy — the console is live on `https://<service>.onrender.com`.
+
+The server binds `0.0.0.0:$PORT` (Render injects `PORT`). No database or
+external services required — the fleet simulator runs in-process, and the
+Kafka consumer degrades gracefully to the built-in demo feed when no broker
+is configured.
+
+---
+
 ## Repo structure
 
 ```

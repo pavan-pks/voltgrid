@@ -45,7 +45,8 @@ logging.basicConfig(
 )
 logger = logging.getLogger("voltgrid.demo")
 
-DEMO_PORT = 8000
+# Render/Railway inject PORT; local default remains 8000.
+DEMO_PORT = int(_os.environ.get("PORT", "8000"))
 
 # Simulated fleet, shared between the telemetry feed thread and the dispatch
 # endpoints patched in below.
