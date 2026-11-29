@@ -146,6 +146,12 @@ def _feed_loop() -> None:
     logger.info("Demo telemetry feed started for %d vehicles (autopilot on).", len(_sim_states))
 
     while True:
+        # Live Kafka stream owns the fleet while it is healthy; this demo feed
+        # resumes automatically if the consumer thread stops.
+        if kc.kafka_live.is_set():
+            time.sleep(1.0)
+            continue
+
         with _sim_lock:
             raw_events = [state.step(1.0) for state in _sim_states.values()]
 
