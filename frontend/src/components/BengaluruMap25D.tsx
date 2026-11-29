@@ -842,9 +842,23 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
       } else {
         const st = animStatesRef.current[assetId];
         if (st.targetLng !== targetLng || st.targetLat !== targetLat) {
-          st.startLng = st.currentLng;
-          st.startLat = st.currentLat;
-          st.startBearing = st.currentBearing;
+          const jumpDistKm = Math.hypot(
+            (targetLat - st.currentLat) * 111.0,
+            (targetLng - st.currentLng) * 98.0
+          );
+          if (jumpDistKm > 0.25) {
+            // Teleport/snap immediately on large route jumps/swaps so vans never glide through buildings
+            st.startLng = targetLng;
+            st.startLat = targetLat;
+            st.currentLng = targetLng;
+            st.currentLat = targetLat;
+            st.startBearing = targetBearing;
+            st.currentBearing = targetBearing;
+          } else {
+            st.startLng = st.currentLng;
+            st.startLat = st.currentLat;
+            st.startBearing = st.currentBearing;
+          }
           st.targetLng = targetLng;
           st.targetLat = targetLat;
           st.animStartMs = performance.now();

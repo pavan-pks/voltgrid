@@ -81,7 +81,29 @@ def get_osrm_street_route(lat1: float, lon1: float, lat2: float, lon2: float) ->
     if cached is not None:
         return cached
 
-    # Check if this query matches pre-cached detours in real_blr_routes.json
+    # 1. Check exact or snapped pre-cached street routes from real_blr_routes.json
+    street_routes = _CACHED_ROUTES.get("street_routes", {})
+    exact_key = f"{lat1:.4f},{lon1:.4f}_{lat2:.4f},{lon2:.4f}"
+    if exact_key in street_routes:
+        res = [tuple(p) for p in street_routes[exact_key]]
+        _cache_put(key, res)
+        return res
+
+    best_match = None
+    best_dist = 0.85
+    for _, pts in street_routes.items():
+        if pts and len(pts) >= 2:
+            d_start = haversine_km(lat1, lon1, pts[0][0], pts[0][1])
+            d_end = haversine_km(lat2, lon2, pts[-1][0], pts[-1][1])
+            if d_start < best_dist and d_end < best_dist:
+                best_match = pts
+                best_dist = max(d_start, d_end)
+    if best_match is not None:
+        res = [(lat1, lon1)] + [tuple(p) for p in best_match] + [(lat2, lon2)]
+        _cache_put(key, res)
+        return res
+
+    # 2. Check if this query matches pre-cached detours in real_blr_routes.json
     detours = _CACHED_ROUTES.get("detours", {})
     for _, pts in detours.items():
         if pts and haversine_km(lat1, lon1, pts[0][0], pts[0][1]) < 0.6 and haversine_km(lat2, lon2, pts[-1][0], pts[-1][1]) < 0.6:
@@ -89,11 +111,11 @@ def get_osrm_street_route(lat1: float, lon1: float, lat2: float, lon2: float) ->
             _cache_put(key, res)
             return res
 
-    # Query OSRM public API
+    # 3. Query OSRM public API
     try:
         url = f"https://router.project-osrm.org/route/v1/driving/{lon1},{lat1};{lon2},{lat2}?overview=full&geometries=geojson"
         req = urllib.request.Request(url, headers={"User-Agent": "VoltGrid/1.0"})
-        with urllib.request.urlopen(req, timeout=1.5) as resp:
+        with urllib.request.urlopen(req, timeout=2.5) as resp:
             data = json.loads(resp.read().decode())
             if data.get("code") == "Ok" and data.get("routes"):
                 raw = data["routes"][0]["geometry"]["coordinates"]

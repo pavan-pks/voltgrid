@@ -200,6 +200,9 @@ class VehicleSimState:
                 (hub.latitude, hub.longitude),
                 num_intermediate=6,
             )
+        # Anchor the route at current van position so it never cuts across blocks
+        if not detour or detour[0] != (self.current_lat, self.current_lon):
+            detour = [(self.current_lat, self.current_lon), *detour]
         self.current_waypoints = list(detour)
         self.segment_lengths = compute_segment_lengths_km(self.current_waypoints)
         self.segment_idx = 0
@@ -407,16 +410,16 @@ class VehicleSimState:
                     cont_pts = get_osrm_street_route(
                         self.current_lat, self.current_lon, dest_lat, dest_lon
                     )
-                    self.current_waypoints = (
+                    waypoints = (
                         list(cont_pts)
                         if len(cont_pts) >= 2
-                        else [(self.current_lat, self.current_lon), (dest_lat, dest_lon)]
+                        else list(generate_detour_waypoints((self.current_lat, self.current_lon), (dest_lat, dest_lon), num_intermediate=8))
                     )
                 except Exception:
-                    self.current_waypoints = [
-                        (self.current_lat, self.current_lon),
-                        (dest_lat, dest_lon),
-                    ]
+                    waypoints = list(generate_detour_waypoints((self.current_lat, self.current_lon), (dest_lat, dest_lon), num_intermediate=8))
+                if not waypoints or waypoints[0] != (self.current_lat, self.current_lon):
+                    waypoints.insert(0, (self.current_lat, self.current_lon))
+                self.current_waypoints = waypoints
                 self.segment_lengths = compute_segment_lengths_km(self.current_waypoints)
                 self.segment_idx = 0
                 self.segment_progress_km = 0.0
