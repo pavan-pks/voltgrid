@@ -142,6 +142,21 @@ external services required — the fleet simulator runs in-process, and the
 Kafka consumer degrades gracefully to the built-in demo feed when no broker
 is configured.
 
+**Condense integration** — publish dispatch commands on `loner_ev_commands`
+and the console executes them live on the fleet (reroute to charger, charge
+session, reset). Accepted schema (looser `action`/`type`, `vehicle_id`,
+`hub_id` variants are also parsed):
+
+```json
+{
+  "schema_version": "1.0",
+  "command_type": "REROUTE_TO_CHARGER",
+  "asset_id": "EV_042",
+  "target_hub_id": "HUB_02",
+  "reason": "Projected arrival SoC below reserve"
+}
+```
+
 ---
 
 ## Repo structure
@@ -174,7 +189,12 @@ npx tsc --noEmit          # strict typecheck
 | --- | --- |
 | Kafka + Condense stream pipeline, FastAPI/WebSocket dispatch, Autopilot decision model, Dijkstra journey planner, OSRM street geometry + offline street graph (BMTC bus-route chains), Bengaluru corridors & hub coordinates | Tata Nexon EV battery discharge (8× demo pacing), thermal stress scenarios, DC fast-charge sessions (health-aware targets, thermal gate), chained delivery missions |
 
-Incoming fleet fixes are **map-matched** on ingest: each fix is snapped to the nearest street within 150 m and the drawn trail is the road-matched path the vehicle actually drove — standard telematics display practice. Fixes beyond the radius pass through unmodified.
+**Hybrid fleet architecture** — planning and chained missions run in the local
+fleet simulator (road-following movement); rerouting and charging decisions
+arrive from Condense on `loner_ev_commands` and execute live on the fleet,
+labeled with their provenance in the Autopilot panel. While Condense is
+silent, the local VoltGrid APR acts as a safety net (labeled "VoltGrid APR
+fallback") so the fleet never strands.
 
 **Attributions** — 3D models: procedural Three.js geometry. Map tiles: Carto / OpenStreetMap. Routing: OSRM.
 

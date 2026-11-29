@@ -88,12 +88,54 @@ def _apply_drain_aware_projection(enriched: Dict[str, Any]) -> None:
         pass
 
 
-def _dispatch_decision(decision: AutopilotDecision) -> bool:
+# Condense-first dispatch: while the Condense stream is live its reroute/charge
+# commands own the fleet. The local APR stays advisory — it proposes (labeled
+# "awaiting Condense") and executes only as a safety net after
+# CONDENSE_FALLBACK_SEC of Condense silence, so the fleet never strands.
+CONDENSE_FALLBACK_SEC = 20.0
+_pending_dispatch: dict[str, tuple[AutopilotDecision, float]] = {}
+
+
+def _execute_decision(decision: AutopilotDecision) -> bool:
     with _sim_lock:
         state = _sim_states.get(decision.asset_id)
         if state is None:
             return False
         return state.reroute_to_hub(decision.target_hub_id)
+
+
+def _dispatch_decision(decision: AutopilotDecision) -> bool:
+    if not kc.kafka_live.is_set():
+        return _execute_decision(decision)
+    with _sim_lock:
+        if decision.asset_id not in _pending_dispatch:
+            _pending_dispatch[decision.asset_id] = (decision, time.monotonic())
+            decision.reason = f"{decision.reason} — awaiting Condense"
+    return True
+
+
+def _pump_pending_dispatch() -> None:
+    """Execute APR safety-net dispatches whose Condense grace period expired."""
+    now = time.monotonic()
+    due: list[AutopilotDecision] = []
+    with _sim_lock:
+        for asset_id, (decision, ts) in list(_pending_dispatch.items()):
+            if now - ts >= CONDENSE_FALLBACK_SEC:
+                _pending_dispatch.pop(asset_id, None)
+                due.append(decision)
+    for decision in due:
+        if _execute_decision(decision):
+            logger.info("[autopilot] fallback dispatch for %s (Condense silent)", decision.asset_id)
+            ws_manager.broadcast_sync({
+                "type": "autopilot",
+                "asset_id": decision.asset_id,
+                "data": {
+                    "action": decision.action,
+                    "target_hub_id": decision.target_hub_id,
+                    "reason": "VoltGrid APR fallback — no Condense dispatch",
+                    "source": "voltgrid_apr",
+                },
+            })
 
 
 _autopilot = Autopilot(dispatch=_dispatch_decision)
@@ -128,14 +170,49 @@ def install_demo_dispatch() -> None:
 
     def _reset() -> tuple[bool, Dict[str, Any]]:
         with _sim_lock:
+            _pending_dispatch.clear()
             for state in _sim_states.values():
                 state.reset_to_profile()
         _autopilot.reset()
         logger.info("Demo simulation reset to initial corridor states.")
         return True, {"command_type": "RESET_DEMO"}
 
+    def _condense_command(cmd: Dict[str, Any]) -> bool:
+        """Execute a Condense dispatch command on the local fleet.
+
+        Hybrid architecture: planning and chained missions run in the local
+        simulator; rerouting and charging decisions come from Condense and are
+        applied here live, labeled with their provenance in the panel.
+        """
+        ctype = str(cmd.get("command_type") or "")
+        if "RESET" in ctype:
+            _reset()
+            return True
+        asset_id = str(cmd.get("asset_id") or "")
+        target = str(cmd.get("target_hub_id") or "")
+        if not asset_id or not target:
+            logger.info("Condense command missing asset/hub: %s", cmd)
+            return False
+        reason = f"Condense: {cmd.get('reason') or 'dispatch decision'}"
+        with _sim_lock:
+            _pending_dispatch.pop(asset_id, None)  # Condense answered; no fallback needed
+        ok, _ = _reroute(asset_id, target, reason=reason)
+        if ok:
+            ws_manager.broadcast_sync({
+                "type": "autopilot",
+                "asset_id": asset_id,
+                "data": {
+                    "action": "REROUTE_TO_CHARGER",
+                    "target_hub_id": target,
+                    "reason": reason,
+                    "source": "condense",
+                },
+            })
+        return ok
+
     backend_main.dispatch_reroute = _reroute
     backend_main.dispatch_reset_demo = _reset
+    kc.set_decision_sink(_condense_command)
 
 
 def _feed_loop() -> None:
@@ -146,12 +223,6 @@ def _feed_loop() -> None:
     logger.info("Demo telemetry feed started for %d vehicles (autopilot on).", len(_sim_states))
 
     while True:
-        # Live Kafka stream owns the fleet while it is healthy; this demo feed
-        # resumes automatically if the consumer thread stops.
-        if kc.kafka_live.is_set():
-            time.sleep(1.0)
-            continue
-
         with _sim_lock:
             raw_events = [state.step(1.0) for state in _sim_states.values()]
 
@@ -204,6 +275,7 @@ def _feed_loop() -> None:
                     },
                 })
 
+        _pump_pending_dispatch()
         time.sleep(1.0)
 
 

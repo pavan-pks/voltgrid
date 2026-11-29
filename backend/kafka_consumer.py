@@ -9,7 +9,7 @@ import threading
 import time
 from collections import deque
 from pathlib import Path
-from typing import Any, Deque, Dict, List, Optional, Tuple
+from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 
 from dotenv import load_dotenv
 
@@ -18,12 +18,12 @@ load_dotenv(_PROJECT_ROOT / ".env", override=False)
 
 from confluent_kafka import Consumer, KafkaError, KafkaException
 
-from backend.mapmatch import mapmatch_record
 from backend.ws_manager import ws_manager
 from condense_pipeline.alert_rules import evaluate_alerts
 from voltgrid_common import (
     KAFKA_ALERTS_TOPIC,
     KAFKA_BOOTSTRAP,
+    KAFKA_COMMANDS_TOPIC,
     KAFKA_ENRICHED_TOPIC,
     get_sasl_config,
 )
@@ -42,11 +42,52 @@ alerts_history: Deque[Dict[str, Any]] = deque(maxlen=200)
 _consumer_thread: Optional[threading.Thread] = None
 _stop_event = threading.Event()
 
-# Set while the live Kafka stream is delivering fleet telemetry. The built-in
-# demo feed steps aside while this is set — two feeds writing the same asset
-# ids make vans jump between positions — and resumes automatically if the
-# consumer thread stops.
+# Set while the Condense stream is live (any consumed message). Observability
+# only: movement and planning run in the local fleet simulator (hybrid demo
+# architecture) — Condense contributes alerts and dispatch commands.
 kafka_live = threading.Event()
+
+# Decision sink: the local fleet simulator registers a handler here so Condense
+# dispatch commands (reroute / charge / reset) execute live on the fleet.
+_decision_sink: Optional[Callable[[Dict[str, Any]], bool]] = None
+
+
+def set_decision_sink(fn: Optional[Callable[[Dict[str, Any]], bool]]) -> None:
+    """Register the handler that executes Condense dispatch commands."""
+    global _decision_sink
+    _decision_sink = fn
+
+
+def normalize_command(record: Dict[str, Any], *, allow_loose: bool = False) -> Optional[Dict[str, Any]]:
+    """Tolerant parser for Condense dispatch commands.
+
+    Strict mode accepts only records carrying ``command_type`` (the VoltGrid
+    producer schema). On the commands topic ``allow_loose=True`` also accepts
+    ``action``/``type`` and ``vehicle_id``/``hub_id`` style variants. Returns
+    None for anything that is not a recognizable reroute / charge / reset
+    instruction.
+    """
+    if "command_type" in record:
+        ctype = str(record.get("command_type") or "")
+    elif allow_loose:
+        ctype = str(record.get("action") or record.get("type") or "")
+    else:
+        return None
+    ctype = ctype.upper()
+    if not any(k in ctype for k in ("REROUTE", "CHARGE", "RESET")):
+        return None
+    asset = record.get("asset_id") or record.get("vehicle_id") or record.get("van_id")
+    target = record.get("target_hub_id") or record.get("hub_id") or record.get("target_hub")
+    if target is None and isinstance(record.get("target"), dict):
+        target = record["target"].get("hub_id")
+    if asset is None and "RESET" not in ctype:
+        return None
+    return {
+        "command_type": ctype,
+        "asset_id": str(asset) if asset is not None else "",
+        "target_hub_id": str(target) if target is not None else "",
+        "reason": str(record.get("reason") or record.get("message") or "Condense decision"),
+    }
 
 
 def get_fleet_snapshot() -> List[Dict[str, Any]]:
@@ -114,10 +155,11 @@ def reconcile_active_alerts(asset_id: str, enriched_record: Dict[str, Any]) -> N
 
 def _consume_loop() -> None:
     logger.info(
-        "Starting Kafka consumer thread on bootstrap=%s topics=[%s, %s] group=%s",
+        "Starting Kafka consumer thread on bootstrap=%s topics=[%s, %s, %s] group=%s",
         KAFKA_BOOTSTRAP,
         KAFKA_ENRICHED_TOPIC,
         KAFKA_ALERTS_TOPIC,
+        KAFKA_COMMANDS_TOPIC,
         GROUP_ID,
     )
 
@@ -132,7 +174,7 @@ def _consume_loop() -> None:
 
     try:
         consumer = Consumer(conf)
-        consumer.subscribe([KAFKA_ENRICHED_TOPIC, KAFKA_ALERTS_TOPIC])
+        consumer.subscribe([KAFKA_ENRICHED_TOPIC, KAFKA_ALERTS_TOPIC, KAFKA_COMMANDS_TOPIC])
     except Exception as exc:
         logger.error("Failed to start Kafka consumer (check KAFKA_* credentials): %s", exc)
         return
@@ -156,19 +198,33 @@ def _consume_loop() -> None:
                 continue
 
             record = json.loads(raw_val.decode("utf-8"))
-            record = mapmatch_record(record)  # snap raw fixes onto streets
+
+            # Dispatch commands from Condense execute live on the local fleet
+            # (recognizable on any topic; loose variants only on the commands
+            # topic itself).
+            command = normalize_command(record, allow_loose=(topic == KAFKA_COMMANDS_TOPIC))
+            if command is not None:
+                kafka_live.set()
+                sink = _decision_sink
+                if sink is not None:
+                    ok = sink(command)
+                    logger.info(
+                        "Condense command %s for %s -> %s",
+                        command["command_type"],
+                        command["asset_id"] or "-",
+                        "executed" if ok else "not applied",
+                    )
+                else:
+                    logger.info("Condense command received but no decision sink is registered.")
+                continue
+
             asset_id = str(record.get("asset_id", "UNKNOWN")).strip()
 
             if topic == KAFKA_ENRICHED_TOPIC:
+                # Hybrid architecture: movement, planning and chained missions
+                # run in the local fleet simulator — the enriched stream is
+                # Condense health signal (commands handled above), not positions.
                 kafka_live.set()
-                with state_lock:
-                    fleet_state[asset_id] = record
-                reconcile_active_alerts(asset_id, record)
-                ws_manager.broadcast_sync({
-                    "type": "telemetry",
-                    "asset_id": asset_id,
-                    "data": record,
-                })
 
             elif topic == KAFKA_ALERTS_TOPIC:
                 alert_key = f"{asset_id}:{record.get('alert_type', 'GENERAL')}"
