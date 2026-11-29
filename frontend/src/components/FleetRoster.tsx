@@ -44,7 +44,7 @@ export const FleetRoster: React.FC<FleetRosterProps> = ({
       </div>
 
       {/* Vehicle rows */}
-      <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
+      <div className="flex-1 overflow-y-auto">
         {VEHICLE_ORDER.map((assetId) => {
           const telemetry = fleet[assetId];
           const isSelected = selectedAssetId === assetId;
@@ -60,10 +60,10 @@ export const FleetRoster: React.FC<FleetRosterProps> = ({
               key={assetId}
               type="button"
               onClick={() => onSelectVehicle(assetId)}
-              className={`w-full text-left px-3.5 py-2.5 rounded-xl border transition-all ${
+              className={`w-full text-left px-4 py-3 border-b border-l-2 border-line transition-colors ${
                 isSelected
-                  ? 'border-accent bg-accent-soft shadow-card'
-                  : 'border-line bg-surface hover:shadow-card hover:-translate-y-px hover:border-line-strong'
+                  ? 'border-l-ink bg-surface-2'
+                  : 'border-l-transparent hover:bg-surface-2'
               }`}
             >
               {/* Row 1: asset id + status */}

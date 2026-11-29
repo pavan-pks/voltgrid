@@ -44,11 +44,11 @@ export const SimControlsDrawer: React.FC<SimControlsDrawerProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-sm select-none"
+      className="fixed inset-0 z-50 flex justify-end bg-black/40 select-none"
       onClick={onClose}
     >
       <div
-        className="w-[380px] max-w-full bg-surface h-full border-l border-line shadow-lift flex flex-col"
+        className="w-[380px] max-w-full bg-surface h-full border-l border-line-strong flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -83,9 +83,9 @@ export const SimControlsDrawer: React.FC<SimControlsDrawerProps> = ({
             </div>
             <button
               onClick={onToggleAutopilot}
-              className={`w-full h-9 mt-3 rounded-xl font-semibold text-[12px] flex items-center justify-center space-x-1.5 transition-all ${
+              className={`w-full h-9 mt-3 rounded-[2px] font-semibold text-[12px] flex items-center justify-center space-x-1.5 transition-colors ${
                 autopilotEnabled
-                  ? 'bg-ok text-canvas hover:opacity-90 shadow-card'
+                  ? 'bg-ok text-canvas hover:opacity-90'
                   : 'bg-surface-2 text-ink-2 hover:bg-line hover:text-ink'
               }`}
             >
@@ -116,11 +116,11 @@ export const SimControlsDrawer: React.FC<SimControlsDrawerProps> = ({
               Corridor scenarios
             </div>
 
-            <div className="space-y-2">
+            <div className="divide-y divide-line border-t border-line">
               {SCENARIOS.map((sc) => (
                 <div
                   key={sc.assetId}
-                  className="p-3 rounded-xl border border-line hover:border-line-strong hover:shadow-card transition-all"
+                  className="py-3"
                 >
                   <div className="flex items-center justify-between">
                     <span className="font-mono font-semibold text-[12px] text-ink">{sc.assetId}</span>

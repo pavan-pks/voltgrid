@@ -86,7 +86,7 @@ const Eyebrow: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 );
 
 const H1: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <h1 className="text-[34px] sm:text-[46px] font-bold tracking-[-0.035em] leading-[1.06] text-ink max-w-[820px]">
+  <h1 className="text-[38px] sm:text-[56px] font-bold tracking-[-0.045em] leading-[1.02] text-ink max-w-[860px]">
     {children}
   </h1>
 );
@@ -120,7 +120,7 @@ const GhostButton: React.FC<{ onClick: () => void; children: React.ReactNode }> 
 }) => (
   <button
     onClick={onClick}
-    className="h-10 px-5 rounded-xl border border-line-strong bg-surface text-ink text-[12px] font-semibold shadow-card hover:shadow-panel hover:-translate-y-px transition-all"
+    className="h-10 px-5 rounded-[2px] border border-ink bg-surface text-ink text-[12px] font-semibold hover:bg-surface-2 transition-colors"
   >
     {children}
   </button>
@@ -148,16 +148,10 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
         {/* ABOUT */}
         {section === 'about' && (
           <section className="space-y-12">
-            <div className="relative space-y-5 pt-4">
-              <div
-                aria-hidden
-                className="pointer-events-none absolute -top-24 -right-24 w-[420px] h-[420px] rounded-full opacity-60 blur-3xl"
-                style={{ background: 'radial-gradient(circle, var(--accent-soft) 0%, transparent 70%)' }}
-              />
+            <div className="space-y-5 pt-4">
               <Eyebrow>About</Eyebrow>
               <H1>
-                Two domains in one live console:{' '}
-                <span className="vg-gradient-text">EV battery intelligence</span> and fleet management.
+                Two domains in one live console: EV battery intelligence and fleet management.
               </H1>
               <Lede>
                 VoltGrid monitors five delivery vans across Bengaluru corridors in real time,
@@ -224,7 +218,7 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                 },
               ].map((fact) => (
                 <div key={fact.label} className="vg-card p-6">
-                  <div className="font-mono font-bold text-[28px] tracking-tight tabular-nums vg-gradient-text">
+                  <div className="font-mono font-bold text-[28px] tracking-tight tabular-nums text-ink">
                     {fact.stat}
                   </div>
                   <div className="text-[13px] font-semibold text-ink mt-2">{fact.label}</div>
@@ -282,7 +276,7 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
             <div className="space-y-5">
               <Eyebrow>Method</Eyebrow>
               <H1>
-                Stream first, score every hub, then <span className="vg-gradient-text">route on real streets</span>.
+                Stream first, score every hub, then route on real streets.
               </H1>
               <Lede>
                 Raw GPS pings cannot tell you whether a van will reach Whitefield or Electronic City.
@@ -760,7 +754,7 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
             <div className="space-y-5">
               <Eyebrow>Docs</Eyebrow>
               <H1>
-                How VoltGrid works, <span className="vg-gradient-text">step by step</span>.
+                How VoltGrid works, step by step.
               </H1>
               <Lede>
                 No background needed. Each step explains what the system does, how it is wired, and

@@ -165,33 +165,31 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
       </div>
 
       {/* Tab bar */}
-      <div className="px-3 py-2.5 border-b border-line shrink-0" role="tablist">
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-surface-2">
-          {(
-            [
-              ['dispatch', 'Dispatch'],
-              ['route', 'Route'],
-              ['battery', 'Battery'],
-            ] as const
-          ).map(([tabKey, label]) => {
-            const active = activeTab === tabKey;
-            return (
-              <button
-                key={tabKey}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setActiveTab(tabKey)}
-                className={`h-8 rounded-lg text-[11px] font-semibold uppercase tracking-[0.08em] transition-all ${active
-                  ? 'text-ink bg-surface shadow-card'
-                  : 'text-ink-3 hover:text-ink-2'
-                  }`}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
+      <div className="grid grid-cols-3 border-b border-line shrink-0" role="tablist">
+        {(
+          [
+            ['dispatch', 'Dispatch'],
+            ['route', 'Route'],
+            ['battery', 'Battery'],
+          ] as const
+        ).map(([tabKey, label]) => {
+          const active = activeTab === tabKey;
+          return (
+            <button
+              key={tabKey}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setActiveTab(tabKey)}
+              className={`h-10 text-[11px] font-semibold uppercase tracking-[0.12em] border-b-2 -mb-px transition-colors ${active
+                ? 'text-ink border-ink'
+                : 'text-ink-3 border-transparent hover:text-ink'
+                }`}
+            >
+              {label}
+            </button>
+          );
+        })}
       </div>
 
       <div className="flex-1 overflow-y-auto">

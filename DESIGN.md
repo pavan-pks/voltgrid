@@ -1,32 +1,31 @@
-# VoltGrid Design Specification (Modern SaaS)
+# VoltGrid Design Specification (Swiss Modernism — peak)
 
 ## Aesthetic Direction
-- Modern SaaS product aesthetic — futuristic and polished like a top-tier developer product: soft depth, glassy chrome, gradient brand accents, generous radii, and strong typographic hierarchy. Think Linear / Vercel-grade polish applied to an operations console.
-- Light and dark mode, both first-class. The theme is driven by CSS custom properties (`--canvas`, `--surface`, `--ink`, `--grad-brand`, `--shadow-*`, ...) exposed to Tailwind as semantic utilities (`bg-surface`, `text-ink`, `border-line`, `shadow-card`). Components must never hardcode hex colors.
-- Depth system: `shadow-card` for panels and cards, `shadow-panel`/`shadow-lift` for floating elements, `shadow-glow` for primary actions. The top bar and floating chips use `vg-glass` (backdrop blur). Gradient usage is reserved for the brand mark, hero headline accents (`vg-gradient-text`), primary buttons (`vg-btn-primary`), and progress fills — never behind body text or as callout boxes.
-- Anti-slop rules still hold: zero emojis anywhere in UI copy or labels, no pulsing/glowing status badges, no marketing prose in operational surfaces, no tinted callout boxes. Beauty comes from craft — spacing, type, depth, motion — not decoration.
+- Swiss International Typographic Style at its peak: strict grid, flat surfaces, hairline structure (1px `line` rules), massive tight-tracked grotesque headlines, and extreme typographic hierarchy. Müller-Brockmann discipline — the layout is the design.
+- Monochrome chrome. Color exists ONLY where it encodes meaning: route segments (contract values) and semantic status (`ok`/`warn`/`bad`). No accent chroma — selection and active states are pure ink.
+- Anti-slop rules, absolute: zero gradients, zero drop shadows, zero glassmorphism/backdrop-blur, zero rounded pills, zero decorative badges, zero emojis, zero pulsing or glow, zero marketing prose. Corners are 2px everywhere. Buttons are flat ink or hairline outline.
+- Light and dark mode, both first-class. The theme is driven by CSS custom properties (`--canvas`, `--surface`, `--line`, `--ink`, ...) exposed to Tailwind as semantic utilities (`bg-surface`, `text-ink`, `border-line`). Components must never hardcode hex colors.
 - Plain, predictable language and controls: text labels over icons-only chrome, obvious affordances, no novelty interactions.
 
 ## Theme Tokens
 | Token | Light | Dark | Role |
 | --- | --- | --- | --- |
-| `canvas` | `#F6F7FB` | `#0A0E1C` | App canvas |
-| `surface` | `#FFFFFF` | `#11172B` | Elevated panels |
-| `surface-2` | `#EEF1F7` | `#1A2239` | Subtle secondary surface / hover |
-| `line` | `#E2E6F0` | `#26314F` | Hairline borders |
-| `ink` | `#0E1526` | `#EDF1FB` | Primary text |
-| `ink-2` | `#4B5872` | `#9FADC9` | Secondary text |
-| `ink-3` | `#8C97AD` | `#6B7897` | Muted labels |
-| `accent` | `#2563EB` | `#6EA3FF` | Primary accent (links, selection, focus) |
-| `accent-2` | `#7C3AED` | `#A78BFA` | Gradient partner for brand accents |
-| `ok` / `warn` / `bad` | `#16A34A` / `#D97706` / `#DC2626` | `#4ADE80` / `#FBBF24` / `#F87171` | Semantic status |
+| `canvas` | `#F4F4F1` | `#101010` | App canvas |
+| `surface` | `#FFFFFF` | `#181818` | Elevated panels |
+| `surface-2` | `#EBEBE7` | `#202020` | Subtle secondary surface / hover |
+| `line` | `#E0E0DA` | `#2E2E2C` | Hairline borders |
+| `line-strong` | `#C7C7C0` | `#454540` | Emphasised hairlines |
+| `ink` | `#141412` | `#F2F2F0` | Primary text (also selection/active accent) |
+| `ink-2` | `#5C5C56` | `#A6A6A0` | Secondary text |
+| `ink-3` | `#9C9C94` | `#6E6E68` | Muted labels |
+| `ok` / `warn` / `bad` | `#16A34A` / `#D97706` / `#DC2626` | `#4ADE80` / `#FBBF24` / `#F87171` | Semantic status — the only chroma |
 
 Route polyline colors are contract values delivered by the backend and stay fixed in both themes:
 reachable `#2563EB`, shortfall `#94A3B8`, charger detour `#D97706`, continuation `#16A34A`.
 
 ## Typography
-- Display / UI / Labels: `Plus Jakarta Sans`, headings with tight tracking (`-0.02em` to `-0.03em`).
-- Micro-labels: uppercase, `10–11px`, `0.08em`–`0.12em` letter-spacing, muted ink.
+- Display / UI / Labels: `Inter` (neo-grotesque), headlines very large and very tight (`38–56px`, tracking `-0.04em` to `-0.045em`).
+- Micro-labels: JetBrains Mono, uppercase, `10px`, `0.12em`–`0.18em` letter-spacing, muted ink.
 - Telemetry / Coordinates / Counters: `JetBrains Mono` with `font-variant-numeric: tabular-nums` so numbers never shift horizontally during 1 Hz updates.
 
 ## Spatial Layout
