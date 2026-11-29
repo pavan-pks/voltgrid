@@ -324,7 +324,7 @@ class VehicleSimState:
         )
         self.current_heading = next_heading
         self.mode = "DRIVING"
-        self.delivery_pause_ticks = 2
+        self.delivery_pause_ticks = 0
         logger.info(
             "[%s] Delivery complete (drop #%d). New mission from delivery spot -> %s",
             self.profile.asset_id,

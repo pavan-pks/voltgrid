@@ -479,12 +479,15 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
             const anims = animStatesRef.current;
 
             Object.entries(anims).forEach(([assetId, anim]) => {
-              const t = Math.min(1.0, (nowMs - anim.animStartMs) / 1000.0);
-              anim.currentLng = anim.startLng + (anim.targetLng - anim.startLng) * t;
-              anim.currentLat = anim.startLat + (anim.targetLat - anim.startLat) * t;
+              const duration = (anim as any).packetDurationMs || 1000.0;
+              const rawT = (nowMs - anim.animStartMs) / duration;
+              // Smooth continuous movement: avoid stopping/glitching between packet ticks
+              const motionT = Math.min(1.0, rawT);
+              anim.currentLng = anim.startLng + (anim.targetLng - anim.startLng) * motionT;
+              anim.currentLat = anim.startLat + (anim.targetLat - anim.startLat) * motionT;
 
               const diffBearing = ((anim.targetBearing - anim.startBearing + 540) % 360) - 180;
-              anim.currentBearing = anim.startBearing + diffBearing * t;
+              anim.currentBearing = anim.startBearing + diffBearing * motionT;
               const labelMarker = vehicleLabelsRef.current[assetId];
               if (labelMarker) {
                 labelMarker.setLngLat([anim.currentLng, anim.currentLat]);
@@ -842,6 +845,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
       } else {
         const st = animStatesRef.current[assetId];
         if (st.targetLng !== targetLng || st.targetLat !== targetLat) {
+          const now = performance.now();
           const jumpDistKm = Math.hypot(
             (targetLat - st.currentLat) * 111.0,
             (targetLng - st.currentLng) * 98.0
@@ -859,9 +863,12 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
             st.startLat = st.currentLat;
             st.startBearing = st.currentBearing;
           }
+          const interval = now - ((st as any).lastPacketMs || (now - 1000));
+          (st as any).packetDurationMs = Math.max(800, Math.min(1800, interval));
+          (st as any).lastPacketMs = now;
           st.targetLng = targetLng;
           st.targetLat = targetLat;
-          st.animStartMs = performance.now();
+          st.animStartMs = now;
         }
         // Bearing must refresh even when the position is unchanged (a frozen
         // heading renders the van backwards after mission chains).

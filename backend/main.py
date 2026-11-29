@@ -185,7 +185,14 @@ def get_vehicle_detail(asset_id: str, hub_id: Optional[str] = None) -> Dict[str,
     )
 
     fleet_state = str(telemetry.get("fleet_state") or "")
-    is_charging_leg = fleet_state in ("REROUTING", "CHARGING")
+    charging_info = telemetry.get("charging") or {}
+    is_charging_leg = (
+        fleet_state in ("REROUTING", "CHARGING")
+        or bool(charging_info.get("is_rerouting"))
+        or bool(charging_info.get("is_charging"))
+        or bool(charging_info.get("target_hub_id"))
+        or bool(charging_info.get("charging_station_id"))
+    )
 
     # ---- Optimal door-to-door journey (Dijkstra with charging stops) ------
     # Scans the whole trip and inserts charging stops where the pack cannot
@@ -249,6 +256,15 @@ def get_vehicle_detail(asset_id: str, hub_id: Optional[str] = None) -> Dict[str,
         )
     elif is_charging_leg and active_hub_id:
         recommended_hub = next((h for h in scored_hubs if h["hub_id"] == active_hub_id), None)
+        if not recommended_hub:
+            hub_obj = CHARGING_HUBS_BY_ID.get(active_hub_id)
+            if hub_obj:
+                recommended_hub = {
+                    "hub_id": hub_obj.hub_id,
+                    "name": hub_obj.name,
+                    "latitude": hub_obj.latitude,
+                    "longitude": hub_obj.longitude,
+                }
     else:
         # Unknown target hub: never fabricate one — a detour drawn to the wrong
         # hub is worse than no detour at all.
