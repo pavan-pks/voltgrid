@@ -335,6 +335,7 @@ class VehicleSimState:
     def step(self, dt_sec: float) -> dict[str, Any]:
         """Advance vehicle state by dt_sec and return an ev_battery_telemetry v1.0 payload."""
         self.tick_count += 1
+        traversed_path = None
         usable_capacity_kwh = self.profile.battery_capacity_kwh * (self.soh_pct / 100.0)
 
         # Chain the next delivery from the current position (no respawn at start)
@@ -448,7 +449,11 @@ class VehicleSimState:
             else:
                 # Calm 8x pacing keeps 1-second interpolation tightly aligned with street curves
                 distance_km = (speed_kmh / 3600.0) * dt_sec * 8.0
+                start_point = (self.current_lat, self.current_lon)
+                start_segment = self.segment_idx
+                route = self.current_waypoints
                 self._advance_route(distance_km)
+                traversed_path = [start_point, *route[start_segment + 1:self.segment_idx + 1]]
 
             lat, lon, heading, corridor_rem_km = interpolate_along_route(
                 self.current_waypoints,
@@ -537,6 +542,13 @@ class VehicleSimState:
                 self.coolant_inlet_c = round(28.0 + (self.temp_avg_c - 30.0) * 0.25, 2)
                 self.coolant_outlet_c = round(self.coolant_inlet_c + 2.8, 2)
 
+        if traversed_path is not None:
+            # Hub arrival can snap away from the driven road; do not animate that jump.
+            if (self.current_lat, self.current_lon) == (lat, lon):
+                traversed_path.append((self.current_lat, self.current_lon))
+            else:
+                traversed_path = None
+
         timestamp_utc = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
         return {
@@ -573,6 +585,7 @@ class VehicleSimState:
                 "longitude": self.current_lon,
                 "speed_kmh": speed_kmh,
                 "heading_deg": self.current_heading,
+                **({"traversed_path": traversed_path} if traversed_path is not None else {}),
                 "remaining_route_km": remaining_route_km,
                 "mission_count": self.mission_count,
                 "dest_lat": round(self.current_dest[0], 6),

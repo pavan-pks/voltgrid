@@ -13,6 +13,7 @@ export interface LocationData {
   heading_deg: number;
   remaining_route_km: number;
   mission_count?: number;
+  traversed_path?: [number, number][];
 }
 
 export interface BatteryData {

@@ -229,3 +229,26 @@ def test_stable_asset_phase_is_deterministic():
     assert 0 <= _stable_asset_phase("EV_041") <= 6
     # hash() randomization must not leak into the simulator
     assert _stable_asset_phase("EV_042") == sum(ord(c) for c in "EV_042") % 7
+
+
+def test_step_emits_traversed_turn_through_normalization():
+    state = VehicleSimState(profile=VEHICLE_PROFILES["EV_044"])
+    state.current_waypoints = [(12.95, 77.60), (12.9501, 77.60), (12.9501, 77.601)]
+    state.segment_lengths = compute_segment_lengths_km(state.current_waypoints)
+    state.segment_idx = 0
+    state.segment_progress_km = 0
+    state.current_lat, state.current_lon = state.current_waypoints[0]
+    event = state.step(1.0)
+    path = event["location"]["traversed_path"]
+    assert path[0] == (12.95, 77.60)
+    assert (12.9501, 77.60) in path
+    assert path[-1] == (state.current_lat, state.current_lon)
+    normalized = normalize_ev_payload(event)
+    assert normalized["location"]["traversed_path"][1] == [12.9501, 77.60]
+
+
+def test_invalid_traversed_path_is_not_partially_preserved():
+    state = VehicleSimState(profile=VEHICLE_PROFILES["EV_044"])
+    event = state.step(1.0)
+    event["location"]["traversed_path"] = [[12.95, 77.6], [float('nan'), 77.6], [12.96, 77.6]]
+    assert "traversed_path" not in normalize_ev_payload(event)["location"]

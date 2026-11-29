@@ -183,3 +183,9 @@ class TestStreetRouteCache:
 def test_haversine_shared_helper():
     assert haversine_km(12.0, 77.0, 12.0, 77.0) == 0.0
     assert haversine_km(12.0, 77.0, 13.0, 77.0) == haversine_km(13.0, 77.0, 12.0, 77.0)
+
+
+def test_slice_path_preserves_nearby_turn():
+    path = [(12.95, 77.60), (12.9501, 77.60), (12.9501, 77.601)]
+    result = charger_router.slice_path_ahead(12.95005, 77.60, path)
+    assert result[1:] == path[1:]
