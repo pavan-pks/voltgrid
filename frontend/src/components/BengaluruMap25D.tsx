@@ -536,7 +536,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
                 overlayScene!.add(mesh);
               }
               const hp = mapRef.current!.project([hub.longitude, hub.latitude]);
-              const hs = Math.max(0.85, Math.min(1.15, pixelScale * 0.72));
+              const hs = pixelScale * 1.0;
               mesh.position.set(hp.x, -hp.y, 0);
               mesh.scale.set(hs, hs, hs);
               mesh.rotation.x = -pitchRad;
@@ -546,7 +546,7 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
             const dest = destLngLatRef.current;
             if (dest) {
               const dp = mapRef.current!.project(dest);
-              const ds = Math.max(0.95, Math.min(1.25, pixelScale * 1.15));
+              const ds = pixelScale * 1.15;
               dockMesh.visible = true;
               dockMesh.position.set(dp.x, -dp.y, 0);
               dockMesh.scale.set(ds, ds, ds);
@@ -580,9 +580,8 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
 
     map.on('click', (e) => {
       const hit = hitTestVan(e.point.x, e.point.y);
-      if (hit) {
-        onSelectRef.current(hit);
-      }
+      // Click a van to select it; click empty map space to deselect.
+      onSelectRef.current(hit);
     });
 
     map.on('mousemove', (e) => {
