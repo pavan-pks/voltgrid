@@ -160,48 +160,44 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                 <span className="vg-gradient-text">EV battery intelligence</span> and fleet management.
               </H1>
               <Lede>
-                VoltGrid combines two domains that usually ship as separate products.{' '}
-                <strong className="text-ink">Fleet management &amp; tracking</strong> knows where every
-                van is and what it is doing — live positions, street routes, delivery chains,
-                dispatch. <strong className="text-ink">EV battery &amp; charging intelligence</strong>{' '}
-                knows whether each van will make it — pack physics, thermal forecasting, health-aware
-                charging. The console closes the loop end to end: detect the problem, plan the
-                response, dispatch the fix, and resume the delivery before anything is missed.
+                VoltGrid monitors five delivery vans across Bengaluru corridors in real time,
+                combining live street routing, pack-level battery and thermal telemetry, and
+                automated charging dispatch. When a vehicle cannot finish its delivery above
+                reserve or experiences thermal stress, the platform selects the fastest charging
+                hub, reroutes the van, and resumes the trip automatically.
               </Lede>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
               {[
                 {
-                  domain: 'Domain 1',
-                  title: 'Fleet management & tracking',
+                  eyebrow: 'Fleet Operations',
+                  title: 'Routing & dispatch',
                   text: (
                     <>
                       Five Tata Nexon EV vans (<span className="font-mono text-ink">EV_041</span>–
-                      <span className="font-mono text-ink">EV_045</span>) tracked at 1 Hz on real
-                      Bengaluru corridors. Street-level routing (OSRM), whole-journey planning
-                      (Dijkstra over delivery docks and charging hubs), chained deliveries from drop
-                      to drop, Autopilot or one-click operator dispatch, and a full alert lifecycle.
+                      <span className="font-mono text-ink">EV_045</span>) tracked at 1 Hz on
+                      Bengaluru corridors with OSRM street routing, Dijkstra journey planning,
+                      fixed delivery loops, and Autopilot or manual hub dispatch.
                     </>
                   ),
                 },
                 {
-                  domain: 'Domain 2',
-                  title: 'EV battery & charging intelligence',
+                  eyebrow: 'Battery Telemetry',
+                  title: 'Pack health & charging',
                   text: (
                     <>
-                      Per-second battery physics: SoC, SoH-adjusted usable energy, rolling{' '}
-                      <span className="font-mono text-ink">Wh/km</span>, thermal trend and{' '}
-                      <span className="font-mono text-ink">THERMAL_WATCH</span> forecasting, range
-                      projection with dynamic reserves. Charging is health-aware — just enough energy
-                      for the next leg, never past the 80% taper, zero power into a pack over 42°C.
+                      Per-second battery monitoring: SoC, SoH-adjusted usable energy, rolling{' '}
+                      <span className="font-mono text-ink">Wh/km</span>, thermal trend forecasting,
+                      dynamic reserves, and health-aware fast charging capped at 80% with a 42°C
+                      thermal gate.
                     </>
                   ),
                 },
               ].map((pillar) => (
-                <div key={pillar.domain} className="vg-card p-6">
+                <div key={pillar.eyebrow} className="vg-card p-6">
                   <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-accent">
-                    {pillar.domain}
+                    {pillar.eyebrow}
                   </div>
                   <div className="text-[16px] font-semibold text-ink mt-1.5">{pillar.title}</div>
                   <p className="text-[12px] leading-relaxed text-ink-2 mt-2">{pillar.text}</p>
@@ -894,18 +890,18 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
               ))}
             </ol>
 
-            {/* Key concepts & terminology, grouped by the two domains */}
+            {/* Key concepts & terminology */}
             <div className="space-y-6 pt-2">
               <div>
                 <SectionLabel>Key concepts &amp; terminology</SectionLabel>
                 <h2 className="text-[22px] font-semibold tracking-[-0.02em] text-ink">
-                  The vocabulary, grouped by domain
+                  Core terms &amp; definitions
                 </h2>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                 {[
                   {
-                    domain: 'Fleet management & tracking',
+                    domain: 'Fleet & routing',
                     terms: [
                       ['Fleet roster', 'All five vans with live status; click one to focus it on the map.'],
                       ['Live route', 'The actual street path a van is driving right now — not a fixed corridor.'],
@@ -918,7 +914,7 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                     ],
                   },
                   {
-                    domain: 'EV battery & charging intelligence',
+                    domain: 'Battery & charging',
                     terms: [
                       ['SoC / SoH', 'State of charge (% remaining); state of health (aging that shrinks usable capacity).'],
                       ['Usable energy', 'Pack kWh × SoH × SoC — what the battery can deliver right now.'],

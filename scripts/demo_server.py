@@ -79,6 +79,10 @@ def _apply_drain_aware_projection(enriched: Dict[str, Any]) -> None:
         enriched["projected_arrival_soc_pct"] = round(
             max(0.0, soc - (trip_energy_kwh / usable_kwh) * 100.0), 2
         )
+        eff_range = float(enriched.get("effective_range_km") or 0.0) / DRAIN_ACCEL
+        enriched["effective_range_km"] = round(eff_range, 1)
+        if remaining_km > 0:
+            enriched["reachable_ratio"] = round(eff_range / remaining_km, 2)
     except (TypeError, ValueError):
         pass
 

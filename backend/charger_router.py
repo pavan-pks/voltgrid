@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import os
 import urllib.request
 from collections import OrderedDict
 from pathlib import Path
@@ -127,6 +128,7 @@ def score_hubs_for_vehicle(
     wh_per_km: float = 145.0,
     corridor_dest: Optional[Waypoint] = None,
     battery_capacity_kwh: float = 40.5,
+    drain_scale: Optional[float] = None,
 ) -> List[Dict[str, Any]]:
     """Mathematical Multi-Criteria Decision Analysis (MCDA) Trip Planning & Charging Hub Optimizer.
 
@@ -148,13 +150,14 @@ def score_hubs_for_vehicle(
         dist_hub_to_dest_km = haversine_km(hub.latitude, hub.longitude, dest_lat, dest_lon)
         detour_overhead_km = round(max(0.0, dist_to_hub_km + dist_hub_to_dest_km - direct_dest_km), 2)
 
-        # 2. Physics-based Arrival SoC prediction
-        energy_to_hub_kwh = (dist_to_hub_km * wh_per_km) / 1000.0
+        # 2. Physics-based Arrival SoC prediction (scaled by drain_scale in demo mode)
+        scale = max(0.1, float(drain_scale if drain_scale is not None else os.environ.get("VOLTGRID_DRAIN_SCALE", "1.0")))
+        energy_to_hub_kwh = (dist_to_hub_km * wh_per_km) / 1000.0 * scale
         usable_battery_kwh = battery_capacity_kwh * (current_soh_pct / 100.0)
         soc_consumed_pct = (energy_to_hub_kwh / max(usable_battery_kwh, 1.0)) * 100.0
         arr_soc_pct = round(max(0.0, current_soc_pct - soc_consumed_pct), 1)
 
-        is_reachable = arr_soc_pct >= 5.0 and dist_to_hub_km <= effective_range_km
+        is_reachable = arr_soc_pct >= 5.0 and dist_to_hub_km <= (effective_range_km / scale if drain_scale is not None else effective_range_km)
 
         # 3. Charging Duration to 80% SoC (minutes)
         soc_deficit_to_80 = max(0.0, 80.0 - arr_soc_pct)
@@ -170,10 +173,14 @@ def score_hubs_for_vehicle(
         # Total Mission Delay (minutes)
         total_delay_min = round(travel_overhead_min + est_charge_min + queue_wait_min, 1)
 
+        # Total route distance & battery consumption: (Vehicle -> Hub) + (Hub -> Destination)
+        total_trip_km = round(dist_to_hub_km + dist_hub_to_dest_km, 2)
+        total_trip_kwh = round((total_trip_km * wh_per_km) / 1000.0, 2)
+
         # Composite Optimization Objective Score (Lower = Better)
-        # J = total_delay + unreachable_penalty
+        # Prioritize shortest total energy/distance (van -> hub + hub -> dest) among reachable hubs
         unreachable_penalty = 1000.0 if not is_reachable else 0.0
-        composite_score = round(total_delay_min + unreachable_penalty, 1)
+        composite_score = round(total_trip_km + unreachable_penalty, 2)
 
         scored_hubs.append({
             "hub_id": hub.hub_id,
@@ -184,6 +191,8 @@ def score_hubs_for_vehicle(
             "available_ports": hub.available_ports,
             "pricing_inr_kwh": hub.pricing_inr_kwh,
             "distance_km": dist_to_hub_km,
+            "total_trip_km": total_trip_km,
+            "total_trip_kwh": total_trip_kwh,
             "is_reachable": is_reachable,
             "arr_soc_pct": arr_soc_pct,
             "detour_overhead_km": detour_overhead_km,
@@ -191,11 +200,11 @@ def score_hubs_for_vehicle(
             "queue_wait_min": queue_wait_min,
             "total_delay_min": total_delay_min,
             "score": composite_score,
-            "algorithm": "MCDA Min-Delay (Queue + Physics)",
+            "algorithm": "Shortest Total Trip (kWh + km)",
         })
 
-    # Sort ascending by composite optimization score
-    scored_hubs.sort(key=lambda h: h["score"])
+    # Sort ascending by composite score (shortest total trip), then by total_delay_min
+    scored_hubs.sort(key=lambda h: (h["score"], h["total_delay_min"]))
     return scored_hubs
 
 

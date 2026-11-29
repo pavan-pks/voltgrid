@@ -123,14 +123,14 @@ def generate_detour_waypoints(
 # original corridor start).
 DELIVERY_DESTINATIONS: tuple[tuple[str, Waypoint], ...] = (
     ("MG Road", (12.9756, 77.6068)),
-    ("Indiranagar 100ft Rd", (12.9784, 77.6408)),
-    ("Koramangala 5th Block", (12.9352, 77.6245)),
+    ("Indiranagar HAL 2nd Stage", (12.9784, 77.6565)),
+    ("Koramangala Sony World", (12.9398, 77.6105)),
     ("Whitefield ITPL", (12.9850, 77.7350)),
     ("JP Nagar Phase 2", (12.9063, 77.5857)),
     ("Jayanagar 4th Block", (12.9250, 77.5938)),
-    ("Hebbal Junction", (13.0358, 77.5970)),
+    ("Manyata Tech Park", (13.0452, 77.6205)),
     ("Yelahanka New Town", (13.1005, 77.5963)),
-    ("Electronic City Phase 1", (12.8452, 77.6602)),
+    ("Electronic City Phase 2", (12.8385, 77.6790)),
     ("Marathahalli Bridge", (12.9591, 77.6974)),
     ("Rajajinagar 1st Block", (12.9916, 77.5522)),
     ("Banashankari 2nd Stage", (12.9250, 77.5468)),

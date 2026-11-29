@@ -32,6 +32,7 @@ export interface CoolingData {
 export interface ChargingData {
   is_charging: boolean;
   charging_station_id: string | null;
+  trip_hub_id?: string | null;
   charging_power_kw: number;
   target_soc_pct?: number;
   thermal_gated?: boolean;
@@ -87,6 +88,12 @@ export interface ChargingHub {
   total_delay_min?: number;
   score?: number;
   algorithm?: string;
+}
+
+export interface DeliverySpot {
+  name: string;
+  latitude: number;
+  longitude: number;
 }
 
 export interface PolylineSegment {
