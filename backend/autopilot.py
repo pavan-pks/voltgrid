@@ -51,8 +51,11 @@ def set_enabled(value: bool) -> None:
     logger.info("Autopilot %s", "enabled" if _enabled else "disabled")
 
 
-@dataclass(frozen=True)
+@dataclass
 class AutopilotDecision:
+    """Mutable so dispatch layers can relabel the reason with provenance
+    (e.g. "— awaiting Condense", "Condense: …") before it is broadcast."""
+
     asset_id: str
     action: str  # "REROUTE_TO_CHARGER"
     target_hub_id: str
