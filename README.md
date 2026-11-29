@@ -196,7 +196,65 @@ labeled with their provenance in the Autopilot panel. While Condense is
 silent, the local VoltGrid APR acts as a safety net (labeled "VoltGrid APR
 fallback") so the fleet never strands.
 
-**Attributions** — 3D models: procedural Three.js geometry. Map tiles: Carto / OpenStreetMap. Routing: OSRM.
+**Attributions** — 3D models: procedural Three.js geometry. Map tiles: Carto / OpenStreetMap. Routing: OSRM. Offline street graph: BMTC bus stops & routes (2018).
+
+## Limitations
+
+Honest boundaries of this build:
+
+- **Simulated fleet** — five Tata Nexon EV vans run on a purpose-built
+  telemetry simulator (realistic battery physics at 8× demo pacing). No real
+  vehicles or chargers are connected; charging sessions and dock queues are
+  modeled.
+- **Battery model is parameterized, not validated** — pack capacity (40.5 kWh),
+  health and thermal parameters come from published Nexon EV specifications
+  and standard electrochemistry correlations (docs/model.md), not from
+  manufacturer telemetry.
+- **Bengaluru only** — 5 corridors, 4 hubs, 12 delivery spots. The offline
+  street graph is built from 2018 BMTC bus-route stop chains (stop-to-stop),
+  not true road centerlines.
+- **No live traffic** — journey planning uses Dijkstra over the hub graph with
+  a 1.25 street-factor estimate and 36 km/h average speed.
+- **Rule-based, not ML** — alerts, MCDA hub scoring and the Autopilot are
+  transparent deterministic models; every number in the UI is reproducible.
+- **State is in-memory** — a service restart resets the fleet view; there is no
+  database, authentication, billing or multi-tenancy.
+- **Single instance** — one consumer group, no high availability.
+- **Free Render tier sleeps** (~40 s cold start); use the Starter instance for
+  live judging.
+- **OSRM dependency** — street geometry uses the public OSRM server when
+  reachable and falls back to the offline graph when it is not; geometry detail
+  varies by fallback tier.
+- **BMTC dataset licensing** — the upstream dataset carries no license field;
+  it is attributed here and in the data files but was not formally licensed.
+
+## Disclosures
+
+Built for the hackathon by **Pavan Kumar S** ([@pavan-pks](https://github.com/pavan-pks)),
+with AI-assisted coding, research, design and writing (Arena.ai Agent Mode).
+All commit history is real and kept as-is, including the merge reconciliations.
+
+**Code reused** — general-purpose open-source libraries only (no prebuilt
+project backend or UI template; the Swiss-minimal console was designed and
+built in-window, spec in `DESIGN.md`):
+
+- Backend: Python 3.11, FastAPI, uvicorn, confluent-kafka, pydantic,
+  python-dotenv, websockets, pytest
+- Frontend: React 19, TypeScript, Vite, Tailwind CSS v4, MapLibre GL JS,
+  three.js (@react-three/fiber, drei), ECharts, lucide-react; component
+  patterns inspired by shadcn/ui
+
+**Data reused**:
+
+- BMTC bus stops & routes (github.com/geohacker/bmtc, 2018) — offline street
+  graph stop chains (attribution in the `simulator/` data files)
+- OpenStreetMap / Carto — map tiles
+- OSRM public server — street route geometry
+
+**Models reused**: none third-party. Battery and thermal physics use standard
+published correlations (Peukert-rate effect, SoH fade, Arrhenius thermal
+stress) parameterized from public Tata Nexon EV specifications — see
+`docs/model.md`. No ML models are used.
 
 ## License
 
