@@ -74,6 +74,13 @@ Every stage runs on live data. Full derivations and a parameter reference live i
 - **Vehicle inspector** — dispatch / route / battery tabs: hub scores with J breakdown, and battery intelligence rows (temp trend, thermal forecast ETA, charge target, thermal gate state).
 - **Method & Docs pages** — the full parameter reference (every threshold and constant), the algorithm above, and a two-domain glossary.
 
+<br/>
+
+| Dispatch (MCDA Hub Optimization) | Route & Stops (Dijkstra Planning) | Battery & Thermal Diagnostics |
+| :---: | :---: | :---: |
+| <img src="docs/assets/inspector-dispatch.png" alt="Dispatch tab — MCDA hub scoring & one-click dispatch" width="100%"/> | <img src="docs/assets/inspector-route.png" alt="Route & stops tab — door-to-door Dijkstra journey" width="100%"/> | <img src="docs/assets/inspector-battery.png" alt="Battery tab — 2D pack schematic & live thermal telemetry" width="100%"/> |
+| **Dispatch:** Ranked charging hubs by physics & wait times | **Route:** State-space Dijkstra stop sequence & arrival SoC | **Battery:** 2D cell schematic, coolant delta & pack metrics |
+
 ---
 
 ## Quick start
