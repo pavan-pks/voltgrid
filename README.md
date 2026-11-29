@@ -174,6 +174,8 @@ npx tsc --noEmit          # strict typecheck
 | --- | --- |
 | Kafka + Condense stream pipeline, FastAPI/WebSocket dispatch, Autopilot decision model, Dijkstra journey planner, OSRM street geometry + offline street graph (BMTC bus-route chains), Bengaluru corridors & hub coordinates | Tata Nexon EV battery discharge (8× demo pacing), thermal stress scenarios, DC fast-charge sessions (health-aware targets, thermal gate), chained delivery missions |
 
+Incoming fleet fixes are **map-matched** on ingest: each fix is snapped to the nearest street within 150 m and the drawn trail is the road-matched path the vehicle actually drove — standard telematics display practice. Fixes beyond the radius pass through unmodified.
+
 **Attributions** — 3D models: procedural Three.js geometry. Map tiles: Carto / OpenStreetMap. Routing: OSRM.
 
 ## License

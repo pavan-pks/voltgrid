@@ -124,6 +124,26 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return round(r_km * c, 3)
 
 
+def _dist_to_path_km(lat: float, lon: float, path: List[Waypoint]) -> float:
+    """Minimum distance (km) from a point to a polyline's segments (not vertices)."""
+    if not path:
+        return float("inf")
+    k = math.cos(math.radians(lat))
+    px, py = lon * k, lat
+    best = float("inf")
+    for i in range(len(path) - 1):
+        a, b = path[i], path[i + 1]
+        ax, ay = a[1] * k, a[0]
+        bx, by = b[1] * k, b[0]
+        dx, dy = bx - ax, by - ay
+        denom = dx * dx + dy * dy
+        t = 0.0 if denom <= 0.0 else max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / denom))
+        d = haversine_km(lat, lon, ay + t * dy, (ax + t * dx) / k)
+        if d < best:
+            best = d
+    return best
+
+
 def nearest_hub_distance_km(lat: float, lon: float) -> float:
     """Return great-circle distance in km from (lat, lon) to the closest charging hub."""
     if not CHARGING_HUBS:
@@ -453,10 +473,15 @@ def build_split_polylines(
     if asset_id and asset_id in _LOCKED_CORRIDORS:
         locked = _LOCKED_CORRIDORS[asset_id]
         locked_dest = locked.get("dest")
+        # Re-lock when the vehicle has driven far off the locked path (raw
+        # Kafka fixes wandering off-corridor): a phantom line the van does not
+        # follow is worse than recomputing the route from its actual position.
+        off_route_km = _dist_to_path_km(current_lat, current_lon, locked.get("path") or [])
         if (
             locked_dest
             and haversine_km(dest_lat, dest_lon, locked_dest[0], locked_dest[1]) <= 0.6
             and len(locked.get("path", [])) >= 2
+            and off_route_km <= 0.5
         ):
             main_street_path = slice_path_ahead(current_lat, current_lon, locked["path"])
 
@@ -519,8 +544,21 @@ def build_split_polylines(
 
         # Check if detour to this hub is already locked for this vehicle
         if asset_id and asset_id in _LOCKED_DETOURS and _LOCKED_DETOURS[asset_id].get("hub_id") == hub_id:
-            detour_pts = slice_path_ahead(current_lat, current_lon, _LOCKED_DETOURS[asset_id]["path"])
-            continuation_pts = _LOCKED_DETOURS[asset_id].get("continuation", [])
+            locked_detour = _LOCKED_DETOURS[asset_id]
+            off_detour_km = _dist_to_path_km(current_lat, current_lon, locked_detour.get("path") or [])
+            if off_detour_km <= 0.5:
+                detour_pts = slice_path_ahead(current_lat, current_lon, locked_detour["path"])
+                continuation_pts = locked_detour.get("continuation", [])
+            else:
+                detour_pts = get_osrm_street_route(current_lat, current_lon, hub_lat, hub_lon)
+                if (hub_lat, hub_lon) != (dest_lat, dest_lon):
+                    continuation_pts = get_osrm_street_route(hub_lat, hub_lon, dest_lat, dest_lon)
+                if asset_id and len(detour_pts) >= 2:
+                    _LOCKED_DETOURS[asset_id] = {
+                        "hub_id": hub_id,
+                        "path": list(detour_pts),
+                        "continuation": list(continuation_pts),
+                    }
         else:
             detour_pts = get_osrm_street_route(current_lat, current_lon, hub_lat, hub_lon)
             if (hub_lat, hub_lon) != (dest_lat, dest_lon):
