@@ -84,11 +84,10 @@ def slice_path_ahead(
             best_seg_idx = i
 
     if best_seg_idx >= 0:
-        # If vehicle is already at or past path[best_seg_idx + 1], advance to next
-        next_pt = path[best_seg_idx + 1]
-        if haversine_km(current_lat, current_lon, next_pt[0], next_pt[1]) <= 0.025 and best_seg_idx + 2 < len(path):
-            return [(current_lat, current_lon)] + list(path[best_seg_idx + 2:])
-        return [(current_lat, current_lon)] + list(path[best_seg_idx + 1:])
+        next_idx = best_seg_idx + 1
+        if path[next_idx] == (current_lat, current_lon) and next_idx + 1 < len(path):
+            next_idx += 1
+        return [(current_lat, current_lon)] + list(path[next_idx:])
     return [(current_lat, current_lon)] + list(path[1:])
 
 

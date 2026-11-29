@@ -4,7 +4,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import * as THREE from 'three';
 import { Box, Crosshair, Layers, Users } from 'lucide-react';
 import { EVTelemetry, ChargingHub, DeliverySpot, RoutePolylines } from '../types/telemetry';
-import { sanitizeLatLng, toMaplibreLine } from '../lib/geo';
+import { sanitizeLatLng, toMaplibreLine, positionAlongPath, haversineKm, LatLng } from '../lib/geo';
 import { Theme } from '../lib/theme';
 
 const BASEMAP_STYLES: Record<Theme, string> = {
@@ -48,6 +48,7 @@ interface AnimatedVehicleState {
   targetLat: number;
   targetBearing: number;
   animStartMs: number;
+  path: LatLng[] | null;
   statusColor: string;
   isSelected: boolean;
 }
@@ -480,11 +481,16 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
 
             Object.entries(anims).forEach(([assetId, anim]) => {
               const t = Math.min(1.0, (nowMs - anim.animStartMs) / 1000.0);
-              anim.currentLng = anim.startLng + (anim.targetLng - anim.startLng) * t;
-              anim.currentLat = anim.startLat + (anim.targetLat - anim.startLat) * t;
-
-              const diffBearing = ((anim.targetBearing - anim.startBearing + 540) % 360) - 180;
-              anim.currentBearing = (anim.startBearing + diffBearing * t + 360) % 360;
+              if (anim.path) {
+                const { point, bearing } = positionAlongPath(anim.path, t);
+                anim.currentLat = point[0];
+                anim.currentLng = point[1];
+                anim.currentBearing = bearing;
+              } else {
+                anim.currentLng = anim.targetLng;
+                anim.currentLat = anim.targetLat;
+                anim.currentBearing = anim.targetBearing;
+              }
               const labelMarker = vehicleLabelsRef.current[assetId];
               if (labelMarker) {
                 labelMarker.setLngLat([anim.currentLng, anim.currentLat]);
@@ -836,29 +842,29 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
           targetLat,
           targetBearing,
           animStartMs: performance.now(),
+          path: null,
           statusColor,
           isSelected,
         };
       } else {
         const st = animStatesRef.current[assetId];
         if (st.targetLng !== targetLng || st.targetLat !== targetLat) {
-          const jumpDistKm = Math.hypot(
-            (targetLat - st.currentLat) * 111.0,
-            (targetLng - st.currentLng) * 98.0
-          );
-          if (jumpDistKm > 0.25) {
-            // Teleport/snap immediately on large route jumps/swaps so vans never glide through buildings
-            st.startLng = targetLng;
-            st.startLat = targetLat;
-            st.currentLng = targetLng;
-            st.currentLat = targetLat;
-            st.startBearing = targetBearing;
-            st.currentBearing = targetBearing;
-          } else {
-            st.startLng = st.currentLng;
-            st.startLat = st.currentLat;
-            st.startBearing = st.currentBearing;
-          }
+          // Only animate when the update includes every traversed vertex and
+          // starts at the preceding telemetry sample. Otherwise snap rather
+          // than inventing a straight line across a block.
+          const rawPath = loc?.traversed_path;
+          const path = Array.isArray(rawPath) && rawPath.length >= 2
+            ? rawPath.map(p => Array.isArray(p) && p.length === 2 ? sanitizeLatLng(p[0], p[1]) : null)
+            : [];
+          const valid = path.length >= 2 && path.every((p): p is LatLng => p !== null)
+            && haversineKm(path[0]!, [st.targetLat, st.targetLng]) < 0.002
+            && haversineKm(path[path.length - 1]!, [targetLat, targetLng]) < 0.002;
+          st.path = valid ? path as LatLng[] : null;
+          st.startLat = valid ? path[0]![0] : targetLat;
+          st.startLng = valid ? path[0]![1] : targetLng;
+          st.currentLat = st.startLat;
+          st.currentLng = st.startLng;
+          st.startBearing = st.currentBearing;
           st.targetLng = targetLng;
           st.targetLat = targetLat;
           st.animStartMs = performance.now();

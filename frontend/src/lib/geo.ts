@@ -73,3 +73,21 @@ export function pathLengthKm(coordinates: readonly (readonly [number, number])[]
   }
   return total;
 }
+
+/** Position and tangent along a [lat, lon] path, parameterized by distance. */
+export function positionAlongPath(path: LatLng[], fraction: number): { point: LatLng; bearing: number } {
+  const lengths = path.slice(1).map((p, i) => haversineKm(path[i], p));
+  let remaining = lengths.reduce((sum, n) => sum + n, 0) * Math.max(0, Math.min(1, fraction));
+  for (let i = 0; i < lengths.length; i++) {
+    const length = lengths[i];
+    if (length === 0) continue;
+    if (remaining <= length || i === lengths.length - 1) {
+      const t = Math.min(1, remaining / length);
+      const a = path[i], b = path[i + 1];
+      const bearing = (Math.atan2((b[1] - a[1]) * Math.cos(a[0] * Math.PI / 180), b[0] - a[0]) * 180 / Math.PI + 360) % 360;
+      return { point: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], bearing };
+    }
+    remaining -= length;
+  }
+  return { point: path[path.length - 1], bearing: 0 };
+}

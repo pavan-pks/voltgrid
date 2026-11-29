@@ -156,3 +156,14 @@ npx tsc --noEmit          # strict typecheck
 ## License
 
 [MIT](LICENSE)
+
+### Route animation and offline routing
+
+Simulator telemetry includes the road vertices traversed since the previous tick,
+so the map can animate turns without cutting corners. If a telemetry source does
+not supply that geometry, or an update is missed, the map snaps to the reported
+position instead of drawing an invented straight-line movement. External Condense
+transforms must preserve the optional `location.traversed_path` field for smooth
+animation. Cached route matches and the synthetic fallback used when OSRM is
+unavailable are approximations, not guaranteed road geometry; they can still
+produce off-road simulator positions.
