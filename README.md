@@ -15,11 +15,11 @@
 
 *Built for the Configure 2026 Mobility Hackathon — streaming pipeline powered by Condense and Apache Kafka.*
 
-[Setup](#-quick-start) · [Algorithm](#-the-algorithm-step-by-step) · [Architecture](#-architecture) · [Docs](#-inside-the-app)
+[Setup](#-quick-start) · [Algorithm](#-the-algorithm-step-by-step) · [Architecture](#-architecture) · [Deploy](#-deploy-on-render) · [Limitations](#-limitations) · [Docs](#-inside-the-app)
 
 <br/>
 
-<img src="docs/assets/console-charging-branch.png" alt="VoltGrid live console — real-time EV fleet telemetry, animated charger detour (amber) to Hub 03 and post-charge continuation (green) to delivery dock" width="100%"/>
+<img src="docs/assets/console-charging-branch.jpg" alt="VoltGrid live console — real-time EV fleet telemetry, animated charger detour (amber) to Hub 01, post-charge continuation (green), and Pack Intelligence thermal curve" width="100%"/>
 
 </div>
 
@@ -60,10 +60,18 @@ Every stage runs on live data. Full derivations and a parameter reference live i
 
 <img src="docs/assets/architecture.png" alt="VoltGrid stream architecture — simulator to Kafka to Condense to FastAPI to console" width="100%"/>
 
-- **EV Simulator** — five Tata Nexon EV vans (40.5 kWh) drive real OSRM street routes at 1 Hz, with chained delivery missions and realistic battery/thermal physics.
-- **Apache Kafka** — `loner_ev_telemetry` (raw) → **Condense** stream enrichment → `loner_ev_enriched` + `loner_ev_alerts` (`RANGE_DEFICIT`, `THERMAL_SURGE`).
-- **FastAPI + WebSocket** — hub scoring, journey planner, Autopilot, dispatch bridge (`loner_ev_commands`), 1 Hz `/ws/fleet`.
-- **React console** — MapLibre GL JS + Three.js 3D overlay, 2D / 3D / Drone camera modes, journey planner, tabbed vehicle inspector with a battery schematic.
+<br/>
+
+<details>
+<summary><b>View Live Condense Cloud 5-Node Pipeline Topology</b></summary>
+<br/>
+<img src="docs/assets/condense-pipeline.png" alt="Condense Cloud 5-node streaming pipeline — simulator, telemetry enricher, alert engine, autopilot dispatch, and operator console" width="100%"/>
+</details>
+
+- **EV Simulator** — five Tata Nexon EV vans (40.5 kWh) drive real Bengaluru street routes at 1 Hz (OSRM + offline BMTC street graph in `simulator/street_network.py`), with chained delivery missions, `location.traversed_path` turn geometry, and realistic battery/thermal physics.
+- **Apache Kafka + Condense (5-Node Suite)** — `loner_ev_telemetry` (raw) $\rightarrow$ **Condense** stream enrichment (`telemetry_enricher`, `alert_engine`, `autopilot_dispatch`, `operator_console` + `telemetry_simulator` in `condense_pipeline/apps/`) $\rightarrow$ `loner_ev_enriched`, `loner_ev_alerts` (`RANGE_DEFICIT`, `THERMAL_SURGE`), and `loner_ev_commands`.
+- **FastAPI + WebSocket** — hub scoring, Dijkstra journey planner, hybrid Autopilot/Condense command execution (`loner_ev_commands`), 1 Hz `/ws/fleet`.
+- **React console** — MapLibre GL JS + Three.js 3D overlay, 2D / 3D / Drone camera modes, journey planner, tabbed vehicle inspector with a 2D battery schematic and live **Battery Intelligence** charts.
 
 ---
 
@@ -81,7 +89,7 @@ Every stage runs on live data. Full derivations and a parameter reference live i
 
 <br/>
 - **Journey planner** — *Route & stops* runs the Dijkstra search on demand and animates the winning charging branch with leg-by-leg SoC flow and timing.
-- **Vehicle inspector** — dispatch / route / battery tabs: hub scores with J breakdown, and battery intelligence rows (temp trend, thermal forecast ETA, charge target, thermal gate state).
+- **Vehicle inspector** — dispatch / route / battery tabs: hub scores with $J$ breakdown, plus live **Battery Intelligence** charts (30s Thermal Curve with 42°C/48°C thresholds, Power Draw & Regen sparkline, and 8-module BMS Cell Matrix) alongside temp trend, thermal forecast ETA, charge target, and thermal gate state.
 - **Method & Docs pages** — the full parameter reference (every threshold and constant), the algorithm above, and a two-domain glossary.
 
 <br/>
@@ -89,7 +97,7 @@ Every stage runs on live data. Full derivations and a parameter reference live i
 | Dispatch (MCDA Hub Optimization) | Route & Stops (Dijkstra Planning) | Battery & Thermal Diagnostics |
 | :---: | :---: | :---: |
 | <img src="docs/assets/inspector-dispatch.png" alt="Dispatch tab — MCDA hub scoring & one-click dispatch" width="100%"/> | <img src="docs/assets/inspector-route.png" alt="Route & stops tab — door-to-door Dijkstra journey" width="100%"/> | <img src="docs/assets/inspector-battery.png" alt="Battery tab — 2D pack schematic & live thermal telemetry" width="100%"/> |
-| **Dispatch:** Ranked charging hubs by physics & wait times | **Route:** State-space Dijkstra stop sequence & arrival SoC | **Battery:** 2D cell schematic, coolant delta & pack metrics |
+| **Dispatch:** Ranked charging hubs by physics & wait times | **Route:** State-space Dijkstra stop sequence & arrival SoC | **Battery:** 2D cell schematic, BMS 8-module matrix & pack metrics |
 
 ---
 
@@ -163,10 +171,10 @@ session, reset). Accepted schema (looser `action`/`type`, `vehicle_id`,
 
 ```
 backend/            FastAPI app, hub scoring (MCDA), journey planner (Dijkstra), Autopilot
-condense_pipeline/  Stream enrichment: energy model, detection tiers, thermal forecast
-simulator/          1 Hz EV telemetry sim — Bengaluru corridors, battery/thermal physics
-frontend/           React + TypeScript console — MapLibre 2D/3D/Drone, inspector, docs
-tests/              140 pytest (planner, routing, alerts, pipeline, live routes)
+condense_pipeline/  5-node Condense Cloud suite (Node 20) + Python enrichment & alert modules
+simulator/          1 Hz EV telemetry sim — Bengaluru corridors, offline street graph, physics
+frontend/           React + TypeScript console — MapLibre 2D/3D/Drone, inspector, charts, docs
+tests/              163 pytest (planner, routing, street graph, Condense commands, alerts, live routes)
 docs/assets/        Console & architecture renders
 ```
 
@@ -175,10 +183,10 @@ docs/assets/        Console & architecture renders
 ## Testing
 
 ```bash
-.venv/bin/pytest          # 140 tests — journey planner optimality (vs brute force),
-                          # hub scoring, alert lifecycle, thermal forecast, live routes
-cd frontend && npx vitest # 11 tests — route-state regression, sanitizer
-npx tsc --noEmit          # strict typecheck
+.venv/bin/pytest          # 163 tests — journey planner optimality (vs brute force),
+                          # street graph, Condense commands, hub scoring, alert lifecycle, live routes
+cd frontend && npx vitest run  # 12 tests — route-state regression, sanitizer
+npx tsc --noEmit               # strict typecheck
 ```
 
 ---
@@ -238,11 +246,10 @@ All commit history is real and kept as-is, including the merge reconciliations.
 project backend or UI template; the Swiss-minimal console was designed and
 built in-window, spec in `DESIGN.md`):
 
-- Backend: Python 3.11, FastAPI, uvicorn, confluent-kafka, pydantic,
+- Backend: Python 3.11+, FastAPI, uvicorn, confluent-kafka, pydantic,
   python-dotenv, websockets, pytest
-- Frontend: React 19, TypeScript, Vite, Tailwind CSS v4, MapLibre GL JS,
-  three.js (@react-three/fiber, drei), ECharts, lucide-react; component
-  patterns inspired by shadcn/ui
+- Frontend: React 18, TypeScript, Vite, Tailwind CSS v3, MapLibre GL JS,
+  three.js, lucide-react, Vitest (custom SVG/CSS Battery Intelligence charts)
 
 **Data reused**:
 
@@ -256,17 +263,17 @@ published correlations (Peukert-rate effect, SoH fade, Arrhenius thermal
 stress) parameterized from public Tata Nexon EV specifications — see
 `docs/model.md`. No ML models are used.
 
+### Route animation and offline routing
+
+Simulator telemetry includes the road vertices traversed since the previous tick
+(`location.traversed_path`), so the map can animate turns without cutting
+corners. If a telemetry source does not supply that geometry, or an update is
+missed, the map snaps to the reported position instead of drawing an invented
+straight-line movement. External Condense transforms must preserve the optional
+`location.traversed_path` field for smooth animation. Cached route matches and
+the synthetic fallback used when OSRM is unavailable are approximations, not
+guaranteed road geometry; they can still produce off-road simulator positions.
+
 ## License
 
 [MIT](LICENSE)
-
-### Route animation and offline routing
-
-Simulator telemetry includes the road vertices traversed since the previous tick,
-so the map can animate turns without cutting corners. If a telemetry source does
-not supply that geometry, or an update is missed, the map snaps to the reported
-position instead of drawing an invented straight-line movement. External Condense
-transforms must preserve the optional `location.traversed_path` field for smooth
-animation. Cached route matches and the synthetic fallback used when OSRM is
-unavailable are approximations, not guaranteed road geometry; they can still
-produce off-road simulator positions.
