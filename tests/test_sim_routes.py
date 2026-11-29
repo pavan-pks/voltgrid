@@ -229,3 +229,54 @@ def test_stable_asset_phase_is_deterministic():
     assert 0 <= _stable_asset_phase("EV_041") <= 6
     # hash() randomization must not leak into the simulator
     assert _stable_asset_phase("EV_042") == sum(ord(c) for c in "EV_042") % 7
+
+
+class TestRouteSwapIntegrity:
+    """Route swaps must never produce straight-line shortcuts or gliding
+    (the two documented reasons vans cut through buildings)."""
+
+    def test_resume_after_charge_never_two_point_straight_line(self, monkeypatch):
+        # Failure mode (a): OSRM unavailable must not fall back to [start, end].
+        monkeypatch.setattr(
+            "backend.charger_router.get_osrm_street_route",
+            lambda *a, **k: (_ for _ in ()).throw(RuntimeError("osrm down")),
+        )
+        state = VehicleSimState(profile=VEHICLE_PROFILES["EV_041"])
+        state.current_dest = (12.9850, 77.7350)
+        state.mode = "CHARGING"
+        state.is_charging = True
+        state.target_hub_id = "HUB_01"
+        state.soc_pct = state.target_soc_pct  # completes on the next tick
+        state.temp_avg_c = 35.0
+        state.temp_max_c = 36.0
+        state.step(1.0)
+        assert state.mode == "RESUMED"
+        assert len(state.current_waypoints) > 2  # intermediate street points kept
+        assert state.current_waypoints[0] == (state.current_lat, state.current_lon)
+
+    def test_reroute_anchors_route_at_current_position(self, monkeypatch):
+        # Failure mode (b): waypoints[0] must be the van's exact position even
+        # when the routing engine returns a road-snapped start offset from it.
+        monkeypatch.setattr(
+            "backend.charger_router.get_osrm_street_route",
+            lambda *a, **k: [(12.979000, 77.641000), (12.978500, 77.642500)],
+        )
+        monkeypatch.setattr("simulator.ev_telemetry_sim._autopilot_enabled", lambda: True)
+        state = VehicleSimState(profile=VEHICLE_PROFILES["EV_041"])
+        ok = state.reroute_to_hub("HUB_01")
+        assert ok
+        assert state.current_waypoints[0] == (state.current_lat, state.current_lon)
+        assert state.segment_idx == 0
+        assert state.segment_progress_km == 0.0
+
+    def test_mission_start_anchors_route_and_resets_segments(self, monkeypatch):
+        monkeypatch.setattr(
+            "backend.charger_router.get_osrm_street_route",
+            lambda *a, **k: [(12.979000, 77.641000), (12.978500, 77.642500)],
+        )
+        monkeypatch.setattr("simulator.ev_telemetry_sim._autopilot_enabled", lambda: True)
+        state = VehicleSimState(profile=VEHICLE_PROFILES["EV_041"])
+        state.start_next_mission()
+        assert state.current_waypoints[0] == (state.current_lat, state.current_lon)
+        assert state.segment_idx == 0
+        assert state.segment_progress_km == 0.0

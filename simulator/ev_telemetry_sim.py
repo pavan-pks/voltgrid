@@ -200,6 +200,10 @@ class VehicleSimState:
                 (hub.latitude, hub.longitude),
                 num_intermediate=6,
             )
+        # Anchor the route at the van's exact position so it never glides
+        # across blocks to reach waypoints[0] (failure mode b).
+        if not detour or detour[0] != (self.current_lat, self.current_lon):
+            detour = [(self.current_lat, self.current_lon), *detour]
         self.current_waypoints = list(detour)
         self.segment_lengths = compute_segment_lengths_km(self.current_waypoints)
         self.segment_idx = 0
@@ -417,22 +421,25 @@ class VehicleSimState:
                 self.extra_remaining_km = 0.0
                 # Route from charging hub to the current mission destination along shortest OSRM streets
                 dest_lat, dest_lon = self.current_dest
+                start: Waypoint = (self.current_lat, self.current_lon)
                 try:
                     from backend.charger_router import get_osrm_street_route
 
                     cont_pts = get_osrm_street_route(
                         self.current_lat, self.current_lon, dest_lat, dest_lon
                     )
-                    self.current_waypoints = (
+                    waypoints = (
                         list(cont_pts)
                         if len(cont_pts) >= 2
-                        else [(self.current_lat, self.current_lon), (dest_lat, dest_lon)]
+                        else list(generate_detour_waypoints(start, (dest_lat, dest_lon), num_intermediate=8))
                     )
                 except Exception:
-                    self.current_waypoints = [
-                        (self.current_lat, self.current_lon),
-                        (dest_lat, dest_lon),
-                    ]
+                    # Never fall back to a 2-point straight line (failure mode a):
+                    # keep intermediate street waypoints even without OSRM.
+                    waypoints = list(generate_detour_waypoints(start, (dest_lat, dest_lon), num_intermediate=8))
+                if not waypoints or waypoints[0] != start:
+                    waypoints.insert(0, start)
+                self.current_waypoints = waypoints
                 self.segment_lengths = compute_segment_lengths_km(self.current_waypoints)
                 self.segment_idx = 0
                 self.segment_progress_km = 0.0
