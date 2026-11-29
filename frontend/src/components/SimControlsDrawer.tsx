@@ -44,22 +44,22 @@ export const SimControlsDrawer: React.FC<SimControlsDrawerProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/30 select-none"
+      className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-sm select-none"
       onClick={onClose}
     >
       <div
-        className="w-[380px] max-w-full bg-surface h-full border-l border-line flex flex-col"
+        className="w-[380px] max-w-full bg-surface h-full border-l border-line shadow-lift flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="h-12 px-4 border-b border-line flex items-center justify-between shrink-0">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-2">
+        <div className="h-14 px-4 border-b border-line flex items-center justify-between shrink-0">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-2">
             Simulation
           </span>
           <button
             onClick={onClose}
             aria-label="Close"
-            className="w-7 h-7 rounded border border-line bg-surface hover:bg-surface-2 text-ink-3 hover:text-ink flex items-center justify-center"
+            className="w-8 h-8 rounded-lg border border-line bg-surface hover:bg-surface-2 text-ink-3 hover:text-ink flex items-center justify-center transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -83,10 +83,10 @@ export const SimControlsDrawer: React.FC<SimControlsDrawerProps> = ({
             </div>
             <button
               onClick={onToggleAutopilot}
-              className={`w-full h-8 mt-3 rounded font-medium text-[12px] flex items-center justify-center space-x-1.5 transition-colors ${
+              className={`w-full h-9 mt-3 rounded-xl font-semibold text-[12px] flex items-center justify-center space-x-1.5 transition-all ${
                 autopilotEnabled
-                  ? 'bg-ok text-canvas hover:opacity-90'
-                  : 'bg-surface-2 text-ink-2 hover:bg-line'
+                  ? 'bg-ok text-canvas hover:opacity-90 shadow-card'
+                  : 'bg-surface-2 text-ink-2 hover:bg-line hover:text-ink'
               }`}
             >
               <span>{autopilotEnabled ? 'Autopilot ON — click to disable' : 'Autopilot OFF — click to enable'}</span>
@@ -103,7 +103,7 @@ export const SimControlsDrawer: React.FC<SimControlsDrawerProps> = ({
             <button
               onClick={onResetDemo}
               disabled={isResetting}
-              className="w-full h-8 mt-3 rounded bg-ink text-canvas hover:opacity-90 font-medium text-[12px] flex items-center justify-center space-x-1.5 transition-opacity disabled:opacity-50"
+              className="w-full h-9 mt-3 rounded-xl vg-btn-primary font-semibold text-[12px] flex items-center justify-center space-x-1.5 disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isResetting ? 'animate-spin' : ''}`} />
               <span>{isResetting ? 'Resetting…' : 'Reset all vehicles'}</span>
@@ -116,9 +116,12 @@ export const SimControlsDrawer: React.FC<SimControlsDrawerProps> = ({
               Corridor scenarios
             </div>
 
-            <div className="divide-y divide-line border-t border-line">
+            <div className="space-y-2">
               {SCENARIOS.map((sc) => (
-                <div key={sc.assetId} className="py-3">
+                <div
+                  key={sc.assetId}
+                  className="p-3 rounded-xl border border-line hover:border-line-strong hover:shadow-card transition-all"
+                >
                   <div className="flex items-center justify-between">
                     <span className="font-mono font-semibold text-[12px] text-ink">{sc.assetId}</span>
                     <button

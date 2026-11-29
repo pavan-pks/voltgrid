@@ -178,9 +178,11 @@ def score_hubs_for_vehicle(
         total_trip_kwh = round((total_trip_km * wh_per_km) / 1000.0, 2)
 
         # Composite Optimization Objective Score (Lower = Better)
-        # Prioritize shortest total energy/distance (van -> hub + hub -> dest) among reachable hubs
+        # MCDA: J = total mission delay (travel + charge + queue minutes),
+        # +1000 penalty if unreachable on current range. Total trip km/kwh are
+        # reported as tiebreakers and for transparency.
         unreachable_penalty = 1000.0 if not is_reachable else 0.0
-        composite_score = round(total_trip_km + unreachable_penalty, 2)
+        composite_score = round(total_delay_min + unreachable_penalty, 1)
 
         scored_hubs.append({
             "hub_id": hub.hub_id,
@@ -200,11 +202,11 @@ def score_hubs_for_vehicle(
             "queue_wait_min": queue_wait_min,
             "total_delay_min": total_delay_min,
             "score": composite_score,
-            "algorithm": "Shortest Total Trip (kWh + km)",
+            "algorithm": "MCDA Min-Delay (Queue + Physics)",
         })
 
-    # Sort ascending by composite score (shortest total trip), then by total_delay_min
-    scored_hubs.sort(key=lambda h: (h["score"], h["total_delay_min"]))
+    # Sort ascending by composite score (net mission delay), then by total trip km
+    scored_hubs.sort(key=lambda h: (h["score"], h["total_trip_km"]))
     return scored_hubs
 
 

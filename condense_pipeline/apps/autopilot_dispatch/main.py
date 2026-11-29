@@ -85,7 +85,10 @@ def decide_command(enriched):
         return None
 
     now = time.monotonic()
-    if now - _LAST_DISPATCH.get(asset_id, 0.0) < COOLDOWN_SEC:
+    last = _LAST_DISPATCH.get(asset_id)
+    # None sentinel: a fresh process must never compare against a 0.0 default,
+    # because time.monotonic() can start near zero on freshly booted machines.
+    if last is not None and now - last < COOLDOWN_SEC:
         return None
 
     soh = float(battery.get("state_of_health_pct", 100.0))

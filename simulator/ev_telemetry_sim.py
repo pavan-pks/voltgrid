@@ -215,9 +215,25 @@ class VehicleSimState:
         self.trip_hub_id = hub.hub_id
         self.mode = "REROUTING"
 
-        # Prioritize charging to the 80% DC fast-charge sweet spot whenever a
-        # van stops at a hub so it has full margin for chained deliveries.
-        self.target_soc_pct = 80.0
+        # Health-aware charge target: just enough energy to finish the remaining
+        # mission with reserve and post-delivery escape margin — quantised up,
+        # floored at +8% over arrival, and never past the 80% DC fast-charge
+        # taper cap. Chained deliveries are covered by the pre-job feasibility
+        # check and the <=25% SoC hard guard.
+        try:
+            from backend.charger_router import nearest_hub_distance_km
+
+            wh_per_km = 145.0 * self.profile.wh_per_km_factor
+            usable_kwh = max(self.profile.battery_capacity_kwh * (self.soh_pct / 100.0), 1.0)
+            dest_lat, dest_lon = self.current_dest
+            mission_km = haversine_km(hub.latitude, hub.longitude, dest_lat, dest_lon) * 1.25
+            escape_km = nearest_hub_distance_km(dest_lat, dest_lon)
+            need_pct = (
+                ((mission_km + escape_km) * wh_per_km) / 1000.0 / usable_kwh * 100.0 * DRAIN_ACCEL
+            )
+            self.target_soc_pct = min(80.0, max(self.soc_pct + 8.0, need_pct + 15.0))
+        except Exception:
+            self.target_soc_pct = 80.0
         return True
 
     def start_next_mission(self) -> None:

@@ -574,9 +574,8 @@ export const BengaluruMap25D: React.FC<BengaluruMap25DProps> = ({
 
     map.on('click', (e) => {
       const hit = hitTestVan(e.point.x, e.point.y);
-      if (hit) {
-        onSelectRef.current(hit);
-      }
+      // Click a van to select it; click empty map space to deselect.
+      onSelectRef.current(hit);
     });
 
     map.on('mousemove', (e) => {
