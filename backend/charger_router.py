@@ -561,8 +561,16 @@ def build_split_polylines(
                     }
         else:
             detour_pts = get_osrm_street_route(current_lat, current_lon, hub_lat, hub_lon)
-            if (hub_lat, hub_lon) != (dest_lat, dest_lon):
+            # Route ends can be snapped hub points ~1 m off the raw hub
+            # coordinates; a hub→hub-adjacent continuation is a degenerate stub
+            # that must not be drawn as the delivery leg (it puts the delivery
+            # dock marker on top of the hub).
+            if haversine_km(hub_lat, hub_lon, dest_lat, dest_lon) > 0.03:
                 continuation_pts = get_osrm_street_route(hub_lat, hub_lon, dest_lat, dest_lon)
+                if len(continuation_pts) < 2 or haversine_km(
+                    continuation_pts[-1][0], continuation_pts[-1][1], hub_lat, hub_lon
+                ) <= 0.03:
+                    continuation_pts = []
             if asset_id and len(detour_pts) >= 2:
                 _LOCKED_DETOURS[asset_id] = {
                     "hub_id": hub_id,
