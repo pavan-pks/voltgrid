@@ -1,0 +1,12 @@
+# Render Blueprint — deploys VoltGrid as a single Docker web service.
+# https://dashboard.render.com/blueprint
+services:
+  - type: web
+    name: voltgrid
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHONUNBUFFERED
+        value: "1"
