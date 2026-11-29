@@ -94,3 +94,43 @@ class TestRealBengaluruData:
     def test_far_off_network_points_fall_back_honestly(self):
         # Middle of the Arabian Sea: must return [] so callers can fall back.
         assert street_route(12.0, 70.0, 12.1, 70.1) == []
+
+    def test_routes_never_contain_building_cutting_chords(self):
+        """Routes between on-road points in the demo's operating area must
+        never contain a straight segment longer than ~800 m — longer chords
+        visibly cut across city blocks."""
+        from simulator.street_network import _load_polylines
+
+        polys = _load_polylines()[0]
+        import random
+
+        rng = random.Random(3)
+        hubs = [
+            (12.9718, 77.6412),
+            (12.9352, 77.6245),
+            (13.0358, 77.5970),
+            (12.8452, 77.6602),
+        ]
+        for i in range(8):
+            pl = polys[rng.randrange(len(polys))]
+            start = pl[rng.randrange(len(pl))]
+            pts = street_route(start[0], start[1], *hubs[i % 4])
+            assert len(pts) >= 2
+            segs = [_hav(pts[j], pts[j + 1]) for j in range(len(pts) - 1)]
+            assert max(segs) < 0.8, f"chord {max(segs)*1000:.0f}m in route from {start}"
+
+    def test_chained_dense_routes_cover_all_anchor_pairs(self):
+        """Every hub/spot pair must get dense true-road geometry (either a
+        direct cached route or a chain of them), never a coarse fallback."""
+        from backend.charger_router import _chain_graph, get_osrm_street_route
+
+        anchors = _chain_graph()["anchors"]
+        assert len(anchors) >= 16
+        for a in anchors[:8]:  # sample to keep the test fast
+            for b in anchors[:8]:
+                if a == b:
+                    continue
+                pts = get_osrm_street_route(*a, *b)
+                assert len(pts) >= 8, f"too few points for {a}->{b}"
+                segs = [_hav(pts[j], pts[j + 1]) for j in range(len(pts) - 1)]
+                assert max(segs) < 0.8, f"chord {max(segs)*1000:.0f}m for {a}->{b}"

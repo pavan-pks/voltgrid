@@ -21,7 +21,7 @@ OUT = Path(__file__).resolve().parent.parent / "simulator" / "blr_bus_network.js
 
 LAT_BOUNDS = (12.7, 13.3)
 LON_BOUNDS = (77.3, 77.9)
-MAX_GAP_KM = 2.5
+MAX_GAP_KM = 0.75
 
 
 def hav(a, b):

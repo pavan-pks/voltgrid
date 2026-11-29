@@ -58,10 +58,12 @@ class StreetNetwork:
         polylines: Sequence[Sequence[Waypoint]],
         extra_nodes: Sequence[Waypoint] = (),
         extra_edges: Sequence[Tuple[int, int]] = (),
+        dense_polyline_ids: Optional[Set[int]] = None,
     ):
         self._coords: List[Waypoint] = []
         self._adj: List[List[Tuple[int, float]]] = []
         self._owner: List[int] = []  # polyline id per node, -1 for bus stops
+        self._dense: Set[int] = dense_polyline_ids or set()
 
         # 1. Polyline nodes: consecutive vertices are edges.
         for poly_idx, polyline in enumerate(polylines):
@@ -101,7 +103,9 @@ class StreetNetwork:
         return (int(coord[0] / size_deg), int(coord[1] / size_deg))
 
     def _near_pairs(self, size_deg: float, limit_km: float):
-        """Yield node pairs (i < j) within ``limit_km`` via a uniform grid."""
+        """Yield node pairs (i < j) within ``limit_km`` via a uniform grid,
+        skipping pairs that would create chord shortcuts (same polyline, or
+        two dense true-road polylines overlapping on an arterial)."""
         grid: Dict[Tuple[int, int], List[int]] = {}
         for idx, coord in enumerate(self._coords):
             grid.setdefault(self._cell(coord, size_deg), []).append(idx)
@@ -112,22 +116,28 @@ class StreetNetwork:
                     for other in grid.get((cx + dx, cy + dy), ()):
                         if other <= idx:
                             continue
+                        if self._owner[idx] == self._owner[other] and self._owner[idx] != -1:
+                            continue
+                        if self._owner[idx] in self._dense and self._owner[other] in self._dense:
+                            continue
                         d = _haversine_km(coord, self._coords[other])
                         if d <= limit_km:
                             yield idx, other, d
 
     def _connect_shared_roads(self) -> None:
         """Link nodes of different polylines (or bus stops) within ~140 m:
-        shared road stretches, junctions and nearby stops become transfers."""
+        shared road stretches, junctions and nearby stops become transfers.
+        Dense true-road polylines never link to each other (they overlap along
+        shared arterials and would explode the pair count); they transfer at
+        their shared anchors and through bus stops instead."""
         for a, b, d in self._near_pairs(_LINK_MAX_KM / 111.0, _LINK_MAX_KM):
-            if self._owner[a] == self._owner[b] and self._owner[a] != -1:
-                continue  # never chord along a single winding polyline
             self._adj[a].append((b, d))
             self._adj[b].append((a, d))
 
     def _bridge_components(self) -> None:
         """Connect disconnected components with the shortest gap-closing
-        edges (Boruvka-style), so any two points in the city are routable."""
+        edges (sampled Boruvka rounds), so any two points in the city are
+        routable."""
         while True:
             comps = self._components()
             if len(comps) <= 1:
@@ -136,19 +146,30 @@ class StreetNetwork:
             for cid, nodes in enumerate(comps):
                 for n in nodes:
                     comp_of[n] = cid
-            # Cheapest outgoing edge from the smallest component (cheap to scan).
-            comp = min(comps, key=len)
-            best: Optional[Tuple[int, int, float]] = None  # (a, b, dist)
-            for node in comp:
-                hit = self._nearest_external(node, comp_of)
-                if hit is not None and (best is None or hit[1] < best[2]):
-                    best = (node, hit[0], hit[1])
-            if best is None or best[2] > _BRIDGE_MAX_KM:
+            # Each component contributes its cheapest outgoing edge, found by
+            # scanning a bounded sample of its nodes.
+            added = 0
+            for comp in comps:
+                step = max(1, len(comp) // 30)
+                sample = comp[::step][:30]
+                best: Optional[Tuple[int, int, float]] = None  # (a, b, dist)
+                for node in sample:
+                    hit = self._nearest_external(node, comp_of, _BRIDGE_MAX_KM)
+                    if hit is not None and (best is None or hit[1] < best[2]):
+                        best = (node, hit[0], hit[1])
+                if best is not None:
+                    self._add_edge(best[0], best[1])
+                    moved = comp_of[best[1]]
+                    keep = comp_of[best[0]]
+                    for n, c in comp_of.items():
+                        if c == moved:
+                            comp_of[n] = keep
+                    added += 1
+            if added == 0:
                 return  # nothing left to bridge within a plausible distance
-            self._add_edge(best[0], best[1])
 
     def _nearest_external(
-        self, node: int, comp_of: Dict[int, int], max_km: float = 8.0
+        self, node: int, comp_of: Dict[int, int], max_km: float = 6.0
     ) -> Optional[Tuple[int, float]]:
         """Nearest node belonging to a different component, via the snap grid."""
         grid = self._snap_grid()
@@ -270,13 +291,15 @@ class StreetNetwork:
 
 _network: Optional[StreetNetwork] = None
 _polylines: Optional[List[List[Waypoint]]] = None
+_dense_ids: Optional[Set[int]] = None
 _bus: Optional[Tuple[List[Waypoint], List[Tuple[int, int]]]] = None
 
 
-def _load_polylines() -> List[List[Waypoint]]:
+def _load_polylines() -> Tuple[List[List[Waypoint]], Set[int]]:
     polylines: List[List[Waypoint]] = []
+    dense_ids: Set[int] = set()
     if not _REAL_ROUTES_FILE.exists():
-        return polylines
+        return polylines, dense_ids
     with open(_REAL_ROUTES_FILE, "r", encoding="utf-8") as f:
         data = json.load(f)
     for key, value in data.items():
@@ -285,7 +308,16 @@ def _load_polylines() -> List[List[Waypoint]]:
     for pts in (data.get("detours") or {}).values():
         if pts and len(pts) >= 2:
             polylines.append([(float(p[0]), float(p[1])) for p in pts])
-    return polylines
+    # Dense pre-cached true-road routes (sampled every 3rd point to keep the
+    # graph light while preserving the real street shape).
+    for pts in (data.get("street_routes") or {}).values():
+        if pts and len(pts) >= 2:
+            sampled = [tuple(map(float, p)) for p in pts][::3]
+            if len(sampled) >= 2 and sampled[-1] != tuple(map(float, pts[-1])):
+                sampled.append(tuple(map(float, pts[-1])))
+            dense_ids.add(len(polylines))
+            polylines.append(sampled)
+    return polylines, dense_ids
 
 
 def _load_bus_network() -> Tuple[List[Waypoint], List[Tuple[int, int]]]:
@@ -300,13 +332,15 @@ def _load_bus_network() -> Tuple[List[Waypoint], List[Tuple[int, int]]]:
 
 def get_street_network() -> StreetNetwork:
     """Lazily build (and cache) the graph over the real road data."""
-    global _network, _polylines, _bus
+    global _network, _polylines, _dense_ids, _bus
     if _network is None:
-        _polylines = _load_polylines()
+        _polylines, _dense_ids = _load_polylines()
         _bus = _load_bus_network()
         if not _polylines and not _bus[0]:
             return StreetNetwork([])
-        _network = StreetNetwork(_polylines, _bus[0], _bus[1])
+        _network = StreetNetwork(
+            _polylines, _bus[0], _bus[1], dense_polyline_ids=_dense_ids
+        )
     return _network
 
 

@@ -131,6 +131,116 @@ def nearest_hub_distance_km(lat: float, lon: float) -> float:
     return min(haversine_km(lat, lon, hub.latitude, hub.longitude) for hub in CHARGING_HUBS)
 
 
+def _nearest_index(pts: List[Waypoint], lat: float, lon: float) -> int:
+    return min(range(len(pts)), key=lambda i: haversine_km(lat, lon, pts[i][0], pts[i][1]))
+
+
+def _slice_route(
+    pts: List[Waypoint], lat1: float, lon1: float, lat2: float, lon2: float
+) -> List[Waypoint]:
+    """Join/leave a cached route at its nearest points — no straight jumps
+    to the route's own endpoints."""
+    wps = [tuple(p) for p in pts]
+    i0 = _nearest_index(wps, lat1, lon1)
+    i1 = _nearest_index(wps, lat2, lon2)
+    if i0 > i1:
+        seg = list(reversed(wps[i1 : i0 + 1]))
+    else:
+        seg = wps[i0 : i1 + 1]
+    res: List[Waypoint] = [(lat1, lon1)]
+    for p in seg:
+        if haversine_km(res[-1][0], res[-1][1], p[0], p[1]) > 0.005:
+            res.append(p)
+    if haversine_km(res[-1][0], res[-1][1], lat2, lon2) > 0.005:
+        res.append((lat2, lon2))
+    else:
+        res[-1] = (lat2, lon2)
+    return res
+
+
+_CHAIN_GRAPH: Optional[Dict[str, Any]] = None
+
+
+def _chain_graph() -> Dict[str, Any]:
+    """Anchor graph over the pre-cached dense street routes: the 16 hub/spot
+    endpoints and the true-road polylines connecting them."""
+    global _CHAIN_GRAPH
+    if _CHAIN_GRAPH is not None:
+        return _CHAIN_GRAPH
+    anchors: List[Tuple[float, float]] = []
+    anchor_index: Dict[str, int] = {}
+    edges: Dict[Tuple[int, int], Tuple[List[Waypoint], float]] = {}
+    for k, pts in (_CACHED_ROUTES.get("street_routes") or {}).items():
+        if "_" not in k or not pts or len(pts) < 2:
+            continue
+        a_str, b_str = k.split("_", 1)
+        try:
+            a_parts = a_str.split(",")
+            b_parts = b_str.split(",")
+            a_pt = (float(a_parts[0]), float(a_parts[1]))
+            b_pt = (float(b_parts[0]), float(b_parts[1]))
+        except (ValueError, IndexError):
+            continue
+        for s, pt in ((a_str, a_pt), (b_str, b_pt)):
+            if s not in anchor_index:
+                anchor_index[s] = len(anchors)
+                anchors.append(pt)
+        a = anchor_index[a_str]
+        b = anchor_index[b_str]
+        wps = [tuple(p) for p in pts]
+        length = sum(
+            haversine_km(wps[i][0], wps[i][1], wps[i + 1][0], wps[i + 1][1])
+            for i in range(len(wps) - 1)
+        )
+        edges.setdefault((a, b), (wps, length))
+        edges.setdefault((b, a), (list(reversed(wps)), length))
+    _CHAIN_GRAPH = {"anchors": anchors, "edges": edges}
+    return _CHAIN_GRAPH
+
+
+def _chained_street_route(
+    lat1: float, lon1: float, lat2: float, lon2: float
+) -> List[Waypoint]:
+    """Route between two points near hub/spot anchors by chaining the
+    pre-cached dense routes (direct or one hop) — real streets end to end."""
+    graph = _chain_graph()
+    anchors: List[Tuple[float, float]] = graph["anchors"]
+    edges: Dict[Tuple[int, int], Tuple[List[Waypoint], float]] = graph["edges"]
+    if not anchors or not edges:
+        return []
+    a = min(range(len(anchors)), key=lambda i: haversine_km(lat1, lon1, *anchors[i]))
+    b = min(range(len(anchors)), key=lambda i: haversine_km(lat2, lon2, *anchors[i]))
+    if a == b:
+        return []
+    if haversine_km(lat1, lon1, *anchors[a]) > 0.3 or haversine_km(lat2, lon2, *anchors[b]) > 0.3:
+        return []
+    best: Optional[Tuple[float, List[Waypoint]]] = None
+    for (ea, eb), (wps, length) in edges.items():
+        if ea != a:
+            continue
+        if eb == b:
+            total, cand = length, list(wps)
+        else:
+            hop = edges.get((eb, b))
+            if not hop:
+                continue
+            total = length + hop[1]
+            cand = list(wps) + list(hop[0][1:])
+        if best is None or total < best[0]:
+            best = (total, cand)
+    if best is None:
+        return []
+    res: List[Waypoint] = [(lat1, lon1)]
+    for p in best[1]:
+        if haversine_km(res[-1][0], res[-1][1], p[0], p[1]) > 0.005:
+            res.append(p)
+    if haversine_km(res[-1][0], res[-1][1], lat2, lon2) > 0.005:
+        res.append((lat2, lon2))
+    else:
+        res[-1] = (lat2, lon2)
+    return res
+
+
 def get_osrm_street_route(lat1: float, lon1: float, lat2: float, lon2: float) -> List[Waypoint]:
     """Fetch exact turn-by-turn road geometry from OSRM driving engine with bounded in-memory LRU caching."""
     key = (round(lat1, 3), round(lon1, 3), round(lat2, 3), round(lon2, 3))
@@ -156,9 +266,19 @@ def get_osrm_street_route(lat1: float, lon1: float, lat2: float, lon2: float) ->
                 best_match = pts
                 best_dist = max(d_start, d_end)
     if best_match is not None:
-        res = [(lat1, lon1)] + [tuple(p) for p in best_match] + [(lat2, lon2)]
+        # Slice between the nearest points so the van joins/leaves the road
+        # without a straight jump to the route's endpoints.
+        res = _slice_route(best_match, lat1, lon1, lat2, lon2)
         _cache_put(key, res)
         return res
+
+    # 1b. Chain pre-cached dense routes through shared anchor points so pairs
+    #     without their own cached route still follow real streets end to end
+    #     instead of falling through to coarse graph chords.
+    chained = _chained_street_route(lat1, lon1, lat2, lon2)
+    if len(chained) >= 2:
+        _cache_put(key, chained)
+        return chained
 
     # 2. Check if this query matches pre-cached detours in real_blr_routes.json
     detours = _CACHED_ROUTES.get("detours", {})
