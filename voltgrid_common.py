@@ -122,6 +122,20 @@ CHARGING_HUBS: tuple[ChargingHub, ...] = (
 
 CHARGING_HUBS_BY_ID: dict[str, ChargingHub] = {hub.hub_id: hub for hub in CHARGING_HUBS}
 
+# Convenient aliases (e.g. HUB_ECITY -> HUB_04)
+_HUB_ALIASES: dict[str, str] = {
+    "HUB_INDIRANAGAR": "HUB_01",
+    "HUB_KORAMANGALA": "HUB_02",
+    "HUB_HEBBAL": "HUB_03",
+    "HUB_ECITY": "HUB_04",
+    "HUB_ELECTRONIC_CITY": "HUB_04",
+    "HUB_WHITEFIELD": "HUB_01",  # nearest fallback
+}
+for _alias, _primary in _HUB_ALIASES.items():
+    if _primary in CHARGING_HUBS_BY_ID:
+        CHARGING_HUBS_BY_ID[_alias] = CHARGING_HUBS_BY_ID[_primary]
+
+
 
 def get_sasl_config(client_id: str | None = None) -> dict[str, Any]:
     """Build the common SASL/SCRAM connection dict shared by producers and consumers."""

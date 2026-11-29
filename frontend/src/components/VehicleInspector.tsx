@@ -3,6 +3,7 @@ import { X, CheckCircle, RefreshCw } from 'lucide-react';
 import { EVTelemetry, JourneyLeg, VehicleDetailResponse } from '../types/telemetry';
 import { pathLengthKm } from '../lib/geo';
 import { BatteryVanSchematic } from './BatteryVanSchematic';
+import { BatteryIntelligenceCharts } from './BatteryIntelligenceCharts';
 
 type InspectorTab = 'dispatch' | 'route' | 'battery';
 
@@ -605,6 +606,19 @@ export const VehicleInspector: React.FC<VehicleInspectorProps> = ({
                 </div>
               </div>
             </div>
+
+            <BatteryIntelligenceCharts
+              assetId={assetId}
+              socPct={soc}
+              sohPct={soh}
+              tempAvgC={tempAvg}
+              tempMaxC={tempMax}
+              powerKw={powerKw}
+              voltage={voltage}
+              currentAmp={currentAmp}
+              whPerKm={whPerKm}
+              isCharging={Boolean(isCharging)}
+            />
 
             <dl className="divide-y divide-line border-t border-line">
               {[

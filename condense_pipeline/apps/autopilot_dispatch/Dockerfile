@@ -1,13 +1,12 @@
-FROM debian:bookworm-slim
+FROM node:20-alpine
 
 WORKDIR /app
 
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends python3 python3-confluent-kafka ca-certificates && \
-    rm -rf /var/lib/apt/lists/*
+COPY package*.json ./
+RUN npm install --omit=dev
 
-COPY main.py .
+COPY index.js ./
 
-ENV PYTHONUNBUFFERED=1
+ENV NODE_ENV=production
 
-CMD ["python3", "main.py"]
+CMD ["npm", "start"]

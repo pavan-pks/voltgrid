@@ -35,6 +35,64 @@ if _REAL_ROUTES_PATH.exists():
 _STREET_ROUTE_CACHE_MAX: int = 512
 _STREET_ROUTE_CACHE: "OrderedDict[Tuple[float, float, float, float], List[Waypoint]]" = OrderedDict()
 
+# In-memory locked route store per vehicle (guarantees a fixed path is strictly followed without alternate routes)
+_LOCKED_CORRIDORS: Dict[str, Dict[str, Any]] = {}
+_LOCKED_DETOURS: Dict[str, Dict[str, Any]] = {}
+
+
+def clear_locked_routes(asset_id: Optional[str] = None) -> None:
+    """Clear path locks for a specific asset or all assets when resetting."""
+    if asset_id:
+        _LOCKED_CORRIDORS.pop(asset_id, None)
+        _LOCKED_DETOURS.pop(asset_id, None)
+    else:
+        _LOCKED_CORRIDORS.clear()
+        _LOCKED_DETOURS.clear()
+
+
+def slice_path_ahead(
+    current_lat: float,
+    current_lon: float,
+    path: List[Waypoint],
+) -> List[Waypoint]:
+    """Slice a fixed polyline ahead of the vehicle without re-routing or hopping paths.
+
+    Finds the closest road segment (P_i, P_{i+1}) on the path to the vehicle's
+    current coordinates using vector projection, and returns:
+    [(current_lat, current_lon)] + remaining waypoints ahead.
+    """
+    if not path or len(path) < 2:
+        return [(current_lat, current_lon)]
+
+    best_seg_idx = -1
+    best_dist = float("inf")
+    for i in range(len(path) - 1):
+        p1 = path[i]
+        p2 = path[i + 1]
+        dx = p2[0] - p1[0]
+        dy = p2[1] - p1[1]
+        denom = dx * dx + dy * dy
+        if denom > 1e-12:
+            t = max(0.0, min(1.0, ((current_lat - p1[0]) * dx + (current_lon - p1[1]) * dy) / denom))
+            proj_lat = p1[0] + t * dx
+            proj_lon = p1[1] + t * dy
+        else:
+            proj_lat, proj_lon = p1[0], p1[1]
+        dist = haversine_km(current_lat, current_lon, proj_lat, proj_lon)
+        if dist < best_dist:
+            best_dist = dist
+            best_seg_idx = i
+
+    if best_seg_idx >= 0:
+        # If vehicle is already at or past path[best_seg_idx + 1], advance to next
+        next_pt = path[best_seg_idx + 1]
+        if haversine_km(current_lat, current_lon, next_pt[0], next_pt[1]) <= 0.025 and best_seg_idx + 2 < len(path):
+            return [(current_lat, current_lon)] + list(path[best_seg_idx + 2:])
+        return [(current_lat, current_lon)] + list(path[best_seg_idx + 1:])
+    return [(current_lat, current_lon)] + list(path[1:])
+
+
+
 
 def _cache_get(key: Tuple[float, float, float, float]) -> Optional[List[Waypoint]]:
     """LRU get: return cached route and mark it as most recently used."""
@@ -236,8 +294,12 @@ def build_split_polylines(
     effective_range_km: float,
     remaining_corridor_waypoints: List[Waypoint],
     recommended_hub: Optional[Dict[str, Any]] = None,
+    asset_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Generate 100% turn-by-turn road geometry following real Bengaluru streets:
+    """Generate 100% turn-by-turn road geometry following real Bengaluru streets.
+
+    Once a route or detour path is established, it is locked per vehicle so the van
+    strictly follows that fixed path without dynamic jumping or alternative paths.
 
     - reachable: #2563EB (blue)
     - shortfall: #94A3B8 (grey dashed)
@@ -245,54 +307,41 @@ def build_split_polylines(
     - continuation: #16A34A (green road line from hub to destination)
     """
     if not remaining_corridor_waypoints:
-        remaining_corridor_waypoints = [(current_lat, current_lon)]
-
-    dest_lat, dest_lon = remaining_corridor_waypoints[-1]
-
-    # 1. Slice the exact pre-computed route from the nearest point ahead of the
-    #    vehicle so the rendered route and vehicle position match road-for-road,
-    #    falling back to OSRM if off-route.
-    main_street_path: List[Waypoint] = []
-    if len(remaining_corridor_waypoints) >= 2:
-        # If waypoints are already forward-sliced starting at or near the vehicle (< 45m),
-        # keep them directly without re-slicing to avoid dropping forward waypoints.
-        d_first = haversine_km(
-            current_lat,
-            current_lon,
-            remaining_corridor_waypoints[0][0],
-            remaining_corridor_waypoints[0][1],
-        )
-        if d_first <= 0.045:
-            main_street_path = [(current_lat, current_lon)] + list(remaining_corridor_waypoints[1:])
+        if asset_id and asset_id in _LOCKED_CORRIDORS:
+            dest_lat, dest_lon = _LOCKED_CORRIDORS[asset_id]["dest"]
         else:
-            # Find the line segment (P_i, P_{i+1}) the vehicle is currently on using vector projection.
-            # This ensures the waypoint ahead of the vehicle (P_{i+1}) is NEVER dropped before reaching it!
-            best_seg_idx = -1
-            best_dist = float("inf")
-            for i in range(len(remaining_corridor_waypoints) - 1):
-                p1 = remaining_corridor_waypoints[i]
-                p2 = remaining_corridor_waypoints[i + 1]
-                dx = p2[0] - p1[0]
-                dy = p2[1] - p1[1]
-                denom = dx * dx + dy * dy
-                if denom > 1e-12:
-                    t = max(0.0, min(1.0, ((current_lat - p1[0]) * dx + (current_lon - p1[1]) * dy) / denom))
-                    proj_lat = p1[0] + t * dx
-                    proj_lon = p1[1] + t * dy
-                else:
-                    proj_lat, proj_lon = p1[0], p1[1]
-                dist = haversine_km(current_lat, current_lon, proj_lat, proj_lon)
-                if dist < best_dist:
-                    best_dist = dist
-                    best_seg_idx = i
+            dest_lat, dest_lon = current_lat, current_lon
+    else:
+        dest_lat, dest_lon = remaining_corridor_waypoints[-1]
 
-            if best_dist <= 0.6 and best_seg_idx >= 0:
-                main_street_path = [(current_lat, current_lon)] + list(
-                    remaining_corridor_waypoints[best_seg_idx + 1 :]
-                )
+    # 1. Fixed route handling: reuse locked path if available, or lock current corridor
+    main_street_path: List[Waypoint] = []
+    if asset_id and asset_id in _LOCKED_CORRIDORS:
+        locked = _LOCKED_CORRIDORS[asset_id]
+        locked_dest = locked.get("dest")
+        if (
+            locked_dest
+            and haversine_km(dest_lat, dest_lon, locked_dest[0], locked_dest[1]) <= 0.6
+            and len(locked.get("path", [])) >= 2
+        ):
+            main_street_path = slice_path_ahead(current_lat, current_lon, locked["path"])
 
-    if len(main_street_path) < 2:
-        main_street_path = get_osrm_street_route(current_lat, current_lon, dest_lat, dest_lon)
+    if not main_street_path or len(main_street_path) < 2:
+        if len(remaining_corridor_waypoints) >= 2:
+            main_street_path = slice_path_ahead(current_lat, current_lon, remaining_corridor_waypoints)
+            if asset_id:
+                _LOCKED_CORRIDORS[asset_id] = {
+                    "dest": (dest_lat, dest_lon),
+                    "path": list(remaining_corridor_waypoints),
+                }
+        else:
+            main_street_path = get_osrm_street_route(current_lat, current_lon, dest_lat, dest_lon)
+            if asset_id and len(main_street_path) >= 2:
+                _LOCKED_CORRIDORS[asset_id] = {
+                    "dest": (dest_lat, dest_lon),
+                    "path": list(main_street_path),
+                }
+
     if not main_street_path or len(main_street_path) < 2:
         main_street_path = [(current_lat, current_lon), (dest_lat, dest_lon)]
 
@@ -325,20 +374,29 @@ def build_split_polylines(
         else:
             shortfall_pts.append(p2)
 
-    # 3. Detour & continuation segments following exact street paths
+    # 3. Detour & continuation segments following fixed street paths (locked to prevent alternate flapping)
     detour_pts: List[Waypoint] = []
     continuation_pts: List[Waypoint] = []
 
     if recommended_hub:
         hub_lat = recommended_hub["latitude"]
         hub_lon = recommended_hub["longitude"]
+        hub_id = str(recommended_hub.get("hub_id") or f"{hub_lat:.4f},{hub_lon:.4f}")
 
-        # Exact street detour from current location to charging hub
-        detour_pts = get_osrm_street_route(current_lat, current_lon, hub_lat, hub_lon)
-
-        # Exact street continuation from charging hub to mission destination
-        if (hub_lat, hub_lon) != (dest_lat, dest_lon):
-            continuation_pts = get_osrm_street_route(hub_lat, hub_lon, dest_lat, dest_lon)
+        # Check if detour to this hub is already locked for this vehicle
+        if asset_id and asset_id in _LOCKED_DETOURS and _LOCKED_DETOURS[asset_id].get("hub_id") == hub_id:
+            detour_pts = slice_path_ahead(current_lat, current_lon, _LOCKED_DETOURS[asset_id]["path"])
+            continuation_pts = _LOCKED_DETOURS[asset_id].get("continuation", [])
+        else:
+            detour_pts = get_osrm_street_route(current_lat, current_lon, hub_lat, hub_lon)
+            if (hub_lat, hub_lon) != (dest_lat, dest_lon):
+                continuation_pts = get_osrm_street_route(hub_lat, hub_lon, dest_lat, dest_lon)
+            if asset_id and len(detour_pts) >= 2:
+                _LOCKED_DETOURS[asset_id] = {
+                    "hub_id": hub_id,
+                    "path": list(detour_pts),
+                    "continuation": list(continuation_pts),
+                }
 
     return {
         "reachable": {"color": "#2563EB", "coordinates": reachable_pts},
